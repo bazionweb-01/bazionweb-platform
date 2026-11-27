@@ -1,0 +1,1098 @@
+     1→'use client';
+     2→
+     3→import React, { useState, useMemo, useEffect } from 'react';
+     4→import Link from 'next/link';
+     5→import {
+     6→  Download,
+     7→  FileText,
+     8→  CreditCard,
+     9→  CheckCircle2,
+    10→  AlertTriangle,
+    11→  Clock,
+    12→  Search,
+    13→  Smartphone,
+    14→  ShieldCheck,
+    15→  X,
+    16→  Zap,
+    17→  Building,
+    18→  RefreshCw,
+    19→  ArrowUpRight,
+    20→  Printer,
+    21→  Eye,
+    22→} from 'lucide-react';
+    23→import { resolveApiV1Base, toCleanUrl } from '@/lib/api-base';
+    24→import { portalApi } from '@/lib/api';
+    25→import {
+    26→  useClientInvoices,
+    27→  useClientProfile,
+    28→  usePayInvoiceMpesa,
+    29→  usePayInvoiceCard,
+    30→  ApiInvoice,
+    31→} from '@/hooks/usePortalData';
+    32→import { TableSkeletonRows, QueryError, EmptyState } from '@/components/ui/QueryState';
+    33→import { formatMoney, formatDate, titleCase, providerLabel } from '@/lib/format';
+    34→import { cn, isTrustedCheckoutUrl } from '@/lib/utils';
+    35→
+    36→
+    37→const statusConfig: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+    38→  PAID: {
+    39→    label: 'Paid',
+    40→    color: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+    41→    icon: <CheckCircle2 className="w-3 h-3" />,
+    42→  },
+    43→  OVERDUE: {
+    44→    label: 'Overdue',
+    45→    color: 'bg-rose-100 text-rose-800 border border-rose-200',
+    46→    icon: <AlertTriangle className="w-3 h-3" />,
+    47→  },
+    48→  SENT: {
+    49→    label: 'Awaiting Payment',
+    50→    color: 'bg-amber-100 text-amber-800 border border-amber-200',
+    51→    icon: <Clock className="w-3 h-3" />,
+    52→  },
+    53→  PENDING: {
+    54→    label: 'Awaiting Payment',
+    55→    color: 'bg-amber-100 text-amber-800 border border-amber-200',
+    56→    icon: <Clock className="w-3 h-3" />,
+    57→  },
+    58→  DRAFT: {
+    59→    label: 'Draft',
+    60→    color: 'bg-slate-100 text-slate-600 border border-slate-200',
+    61→    icon: null,
+    62→  },
+    63→  CANCELLED: {
+    64→    label: 'Cancelled',
+    65→    color: 'bg-slate-100 text-slate-600 border border-slate-200',
+    66→    icon: null,
+    67→  },
+    68→};
+    69→
+    70→function isAwaitingPayment(status: string): boolean {
+    71→  return status === 'SENT' || status === 'PENDING';
+    72→}
+    73→
+    74→function summarizeByCurrency(items: ApiInvoice[], fallbackCurrency = 'KES'): string {
+    75→  if (items.length === 0) return formatMoney(0, fallbackCurrency);
+    76→  const totals = new Map<string, number>();
+    77→  for (const inv of items) {
+    78→    const cur = (inv.currency || fallbackCurrency).toUpperCase();
+    79→    totals.set(cur, (totals.get(cur) ?? 0) + Number(inv.amount || 0));
+    80→  }
+    81→  return Array.from(totals.entries())
+    82→    .map(([cur, amt]) => formatMoney(amt, cur))
+    83→    .join(' + ');
+    84→}
+    85→
+    86→/** Tax split for the invoice detail modal when older API responses omit it. */
+    87→export function computeInvoiceTaxBreakdown(inv: ApiInvoice) {
+    88→  if (inv.breakdown) return inv.breakdown;
+    89→  const total = Number(inv.amount || 0);
+    90→  const isPaid = inv.status === 'PAID';
+    91→  return {
+    92→    subtotal: total,
+    93→    vatRate: 0,
+    94→    vatAmount: 0,
+    95→    vatLabel: '',
+    96→    total,
+    97→    amountPaid: isPaid ? total : 0,
+    98→    balanceDue: isPaid ? 0 : total,
+    99→  };
+   100→}
+   101→
+   102→export default function InvoicesClient() {
+   103→  const { data: liveInvoices = [], isLoading, isError, refetch } = useClientInvoices();
+   104→  const { data: liveClient } = useClientProfile();
+   105→  const mpesaPay = usePayInvoiceMpesa();
+   106→  const cardPay = usePayInvoiceCard();
+   107→
+   108→  const [searchQuery, setSearchQuery] = useState('');
+   109→  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'AWAITING' | 'OVERDUE'>('ALL');
+   110→  const [selectedInvoiceForPay, setSelectedInvoiceForPay] = useState<ApiInvoice | null>(null);
+   111→  const [selectedInvoiceForInspect, setSelectedInvoiceForInspect] = useState<ApiInvoice | null>(null);
+   112→  const [paymentMethodTab, setPaymentMethodTab] = useState<'mpesa' | 'card'>('mpesa');
+   113→  const [documentError, setDocumentError] = useState<string | null>(null);
+   114→
+   115→  const handleDownloadPdf = async (inv: ApiInvoice) => {
+   116→    setDocumentError(null);
+   117→    const documentWindow = window.open('about:blank', '_blank');
+   118→    if (!documentWindow) {
+   119→      setDocumentError('Allow pop-ups for BazionWeb to open your secure invoice PDF.');
+   120→      return;
+   121→    }
+   122→    documentWindow.opener = null;
+   123→    try {
+   124→      const res = await portalApi.getInvoicePdfLink(inv.id);
+   125→      const data = res?.data ?? res;
+   126→      const signedPath: string | undefined = data?.downloadUrlWithToken || data?.url;
+   127→      if (!signedPath) throw new Error('The invoice PDF link was not returned. Please retry.');
+   128→      const origin = resolveApiV1Base().replace(/\/api\/v1\/?$/, '');
+   129→      documentWindow.location.replace(signedPath.startsWith('http') ? signedPath : `${origin}${signedPath}`);
+   130→    } catch (error) {
+   131→      documentWindow.close();
+   132→      setDocumentError(error instanceof Error ? error.message : 'The official invoice PDF could not be opened. Please retry.');
+   133→    }
+   134→  };
+   135→  const [phoneNumber, setPhoneNumber] = useState('');
+   136→  const [phoneSeeded, setPhoneSeeded] = useState(false);
+   137→  const [stkResult, setStkResult] = useState<{
+   138→    message: string;
+   139→    provider: string;
+   140→    invoiceNumber: string;
+   141→  } | null>(null);
+   142→  const [payError, setPayError] = useState<string | null>(null);
+   143→  const [cardReturnNotice, setCardReturnNotice] = useState<string | null>(null);
+   144→
+   145→  const activeSubscription = liveClient?.subscriptions?.[0];
+   146→  const primaryCurrency = liveInvoices[0]?.currency || 'KES';
+   147→
+   148→  // Seed phone number once from client profile without locking the input
+   149→  useEffect(() => {
+   150→    if (!phoneSeeded && liveClient?.phone) {
+   151→      setPhoneNumber(liveClient.phone);
+   152→      setPhoneSeeded(true);
+   153→    }
+   154→  }, [liveClient?.phone, phoneSeeded]);
+   155→
+   156→  // Verify Paystack return reference (?card_settled=1&reference=...) before refreshing invoices
+   157→  useEffect(() => {
+   158→    if (typeof window === 'undefined') return;
+   159→    const params = new URLSearchParams(window.location.search);
+   160→    const verifyDocRef = params.get('verify');
+   161→    if (verifyDocRef) {
+   162→      const sigParam = params.get('checksum') || params.get('sig') || '';
+   163→      const targetUrl = `/verify?ref=${encodeURIComponent(verifyDocRef)}${sigParam ? `&sig=${encodeURIComponent(sigParam)}` : ''}`;
+   164→      window.location.replace(targetUrl);
+   165→      return;
+   166→    }
+   167→
+   168→    const cardSettled = params.get('card_settled') === '1';
+   169→    const ref = params.get('reference') || params.get('trxref');
+   170→    if (!cardSettled && !ref) return;
+   171→
+   172→    window.history.replaceState({}, '', window.location.pathname);
+   173→
+   174→    (async () => {
+   175→      if (ref) {
+   176→        try {
+   177→          const res = await fetch(toCleanUrl(`/api/paystack/verify?reference=${encodeURIComponent(ref)}`), {
+   178→            cache: 'no-store',
+   179→          });
+   180→          const data = await res.json().catch(() => ({}));
+   181→          if (data?.paid) {
+   182→            setCardReturnNotice(
+   183→              `Card payment verified${data.invoiceNumber ? ` for ${data.invoiceNumber}` : ''}. Your statements are updated.`,
+   184→            );
+   185→          } else {
+   186→            setCardReturnNotice('Returned from card gateway — refreshing your invoice status.');
+   187→          }
+   188→        } catch {
+   189→          setCardReturnNotice('Card payment submitted — refreshing your statements.');
+   190→        }
+   191→      } else {
+   192→        setCardReturnNotice('Card checkout completed — statements refreshed.');
+   193→      }
+   194→      refetch();
+   195→    })();
+   196→  }, [refetch]);
+   197→
+   198→  const paidInvoices = useMemo(
+   199→    () => liveInvoices.filter(i => i.status === 'PAID'),
+   200→    [liveInvoices],
+   201→  );
+   202→  const overdueInvoices = useMemo(
+   203→    () => liveInvoices.filter(i => i.status === 'OVERDUE'),
+   204→    [liveInvoices],
+   205→  );
+   206→  const pendingInvoices = useMemo(
+   207→    () => liveInvoices.filter(i => isAwaitingPayment(i.status)),
+   208→    [liveInvoices],
+   209→  );
+   210→
+   211→  const filteredInvoices = useMemo(() => {
+   212→    return liveInvoices.filter(inv => {
+   213→      const matchSearch =
+   214→        !searchQuery.trim() ||
+   215→        inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+   216→        (inv.notes && inv.notes.toLowerCase().includes(searchQuery.toLowerCase()));
+   217→      const matchStatus =
+   218→        statusFilter === 'ALL'
+   219→          ? true
+   220→          : statusFilter === 'AWAITING'
+   221→            ? isAwaitingPayment(inv.status)
+   222→            : inv.status === statusFilter;
+   223→      return matchSearch && matchStatus;
+   224→    });
+   225→  }, [liveInvoices, searchQuery, statusFilter]);
+   226→
+   227→  const openPayModal = (inv: ApiInvoice) => {
+   228→    setSelectedInvoiceForPay(inv);
+   229→    setPaymentMethodTab(inv.currency === 'KES' ? 'mpesa' : 'card');
+   230→    setPayError(null);
+   231→    setStkResult(null);
+   232→  };
+   233→
+   234→  const handleTriggerSTK = async () => {
+   235→    if (!selectedInvoiceForPay || mpesaPay.isPending) return;
+   236→    const phone = phoneNumber.trim();
+   237→    if (!phone) {
+   238→      setPayError('Please enter a valid Safaricom M-Pesa phone number.');
+   239→      return;
+   240→    }
+   241→    setPayError(null);
+   242→    try {
+   243→      const res = (await mpesaPay.mutateAsync({
+   244→        invoiceId: selectedInvoiceForPay.id,
+   245→        mpesaPhoneNumber: phone,
+   246→      })) as {
+   247→        data?: { message?: string; provider?: string; invoiceNumber?: string };
+   248→        message?: string;
+   249→        provider?: string;
+   250→        invoiceNumber?: string;
+   251→      };
+   252→      const payload = res?.data ?? res;
+   253→      setStkResult({
+   254→        message:
+   255→          payload?.message ||
+   256→          'M-Pesa prompt sent! Check your handset and enter your PIN to settle.',
+   257→        provider: payload?.provider || 'DARAJA',
+   258→        invoiceNumber: payload?.invoiceNumber || selectedInvoiceForPay.invoiceNumber,
+   259→      });
+   260→      setTimeout(() => refetch(), 8000);
+   261→      setTimeout(() => refetch(), 20000);
+   262→    } catch (err: unknown) {
+   263→      const error = err as { response?: { data?: { message?: string } } };
+   264→      const msg = error?.response?.data?.message;
+   265→      setPayError(msg || 'Could not send the M-Pesa prompt. Verify the phone number or pay by card.');
+   266→    }
+   267→  };
+   268→
+   269→  const handleCardPay = async () => {
+   270→    if (!selectedInvoiceForPay || cardPay.isPending) return;
+   271→    setPayError(null);
+   272→    try {
+   273→      const res = (await cardPay.mutateAsync({
+   274→        invoiceId: selectedInvoiceForPay.id,
+   275→        email: liveClient?.email,
+   276→      })) as { data?: { checkoutUrl?: string }; checkoutUrl?: string };
+   277→      const payload = res?.data ?? res;
+   278→      if (payload?.checkoutUrl && isTrustedCheckoutUrl(payload.checkoutUrl)) {
+   279→        window.location.href = payload.checkoutUrl;
+   280→      } else {
+   281→        setPayError('Card checkout could not be initialized or untrusted URL returned. Please try again.');
+   282→      }
+   283→    } catch (err: unknown) {
+   284→      const error = err as { response?: { data?: { message?: string } } };
+   285→      const msg = error?.response?.data?.message;
+   286→      setPayError(msg || 'Card checkout could not be opened. Please try again.');
+   287→    }
+   288→  };
+   289→
+   290→  return (
+   291→    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+   292→      {/* Return notice after Paystack redirect */}
+   293→      {cardReturnNotice && (
+   294→        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center justify-between shadow-xs">
+   295→          <span className="flex items-center gap-2">
+   296→            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+   297→            {cardReturnNotice}
+   298→          </span>
+   299→          <button
+   300→            type="button"
+   301→            onClick={() => setCardReturnNotice(null)}
+   302→            className="p-1 text-emerald-700 hover:text-emerald-900 rounded-lg hover:bg-emerald-100 transition-colors"
+   303→          >
+   304→            <X className="w-3.5 h-3.5" />
+   305→          </button>
+   306→        </div>
+   307→      )}
+   308→
+   309→      {documentError && (
+   310→        <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+   311→          <span>{documentError}</span>
+   312→          <button type="button" onClick={() => setDocumentError(null)} aria-label="Dismiss invoice error" className="font-bold">×</button>
+   313→        </div>
+   314→      )}
+   315→
+   316→      {/* Top Banner / Billing Header */}
+   317→      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A] p-6 sm:p-8 text-white border border-slate-800 shadow-xl">
+   318→        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
+   319→        <div className="absolute bottom-0 left-1/3 -mb-16 w-80 h-80 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
+   320→
+   321→        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+   322→          <div className="max-w-2xl">
+   323→            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-400/20 text-emerald-400 text-xs font-semibold mb-3">
+   324→              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+   325→              <span>Automated M-Pesa &amp; Card Reconciliation</span>
+   326→            </div>
+   327→            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+   328→              Billing Center &amp; Cloud Care
+   329→            </h1>
+   330→            <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+   331→              Review itemized project deposits, settle open statements via M-Pesa STK Push or Visa/Mastercard, and download printable PDF receipts.
+   332→            </p>
+   333→          </div>
+   334→
+   335→          <div className="flex flex-col sm:flex-row gap-3">
+   336→            {liveInvoices.length > 0 && (
+   337→              <button
+   338→                type="button"
+   339→                onClick={() => handleDownloadPdf(paidInvoices[0] ?? liveInvoices[0])}
+   340→                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold rounded-xl border border-white/10 transition-colors"
+   341→              >
+   342→                <Printer className="w-4 h-4" />
+   343→                Latest Receipt / PDF
+   344→              </button>
+   345→            )}
+   346→            {pendingInvoices.length + overdueInvoices.length > 0 && (
+   347→              <button
+   348→                type="button"
+   349→                onClick={() => openPayModal(overdueInvoices[0] ?? pendingInvoices[0])}
+   350→                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.02]"
+   351→              >
+   352→                <CreditCard className="w-4 h-4" />
+   353→                Settle Open ({pendingInvoices.length + overdueInvoices.length})
+   354→              </button>
+   355→            )}
+   356→          </div>
+   357→        </div>
+   358→
+   359→        <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300">
+   360→          <div className="flex items-center gap-6">
+   361→            <div className="flex items-center gap-2">
+   362→              <Building className="w-4 h-4 text-blue-400" />
+   363→              <span>
+   364→                Client Entity:{' '}
+   365→                <strong className="text-white font-semibold">
+   366→                  {liveClient?.businessName ?? 'Your organization'}
+   367→                </strong>
+   368→              </span>
+   369→            </div>
+   370→            <div className="hidden sm:flex items-center gap-2">
+   371→              <CreditCard className="w-4 h-4 text-teal-400" />
+   372→              <span>
+   373→                Statements on Record:{' '}
+   374→                <strong className="text-white font-semibold">{liveInvoices.length}</strong>
+   375→              </span>
+   376→            </div>
+   377→          </div>
+   378→          <span
+   379→            className={cn(
+   380→              'font-semibold flex items-center gap-1.5',
+   381→              pendingInvoices.length + overdueInvoices.length > 0
+   382→                ? 'text-amber-300'
+   383→                : 'text-emerald-400',
+   384→            )}
+   385→          >
+   386→            <span
+   387→              className={cn(
+   388→                'w-2 h-2 rounded-full animate-pulse',
+   389→                pendingInvoices.length + overdueInvoices.length > 0
+   390→                  ? 'bg-amber-400'
+   391→                  : 'bg-emerald-400',
+   392→              )}
+   393→            />
+   394→            {pendingInvoices.length + overdueInvoices.length > 0
+   395→              ? `${pendingInvoices.length + overdueInvoices.length} statement(s) awaiting settlement`
+   396→              : 'All statements settled'}
+   397→          </span>
+   398→        </div>
+   399→      </div>
+   400→
+   401→      {/* Overdue Warning Callout */}
+   402→      {overdueInvoices.length > 0 && (
+   403→        <div className="p-5 rounded-3xl bg-rose-50 border border-rose-200 text-rose-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+   404→          <div className="flex items-center gap-3.5">
+   405→            <div className="w-10 h-10 rounded-2xl bg-rose-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+   406→              <AlertTriangle className="w-5 h-5" />
+   407→            </div>
+   408→            <div>
+   409→              <div className="text-sm font-extrabold text-rose-900">
+   410→                Action Required: {overdueInvoices.length} Overdue Statement (
+   411→                {summarizeByCurrency(overdueInvoices, primaryCurrency)})
+   412→              </div>
+   413→              <p className="text-xs text-rose-700 mt-0.5">
+   414→                Please clear past-due balances to maintain uninterrupted workspace and hosting coverage.
+   415→              </p>
+   416→            </div>
+   417→          </div>
+   418→
+   419→          <button
+   420→            type="button"
+   421→            onClick={() => openPayModal(overdueInvoices[0])}
+   422→            className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors shrink-0 flex items-center gap-1.5"
+   423→          >
+   424→            <CreditCard className="w-3.5 h-3.5" />
+   425→            Clear Overdue Balance
+   426→          </button>
+   427→        </div>
+   428→      )}
+   429→
+   430→      {/* Summary KPI Cards */}
+   431→      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+   432→        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+   433→          <div>
+   434→            <div className="flex items-center justify-between mb-3">
+   435→              <div className="w-9 h-9 rounded-2xl bg-emerald-50 flex items-center justify-center">
+   436→                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+   437→              </div>
+   438→              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+   439→                Verified
+   440→              </span>
+   441→            </div>
+   442→            <div className="text-2xl font-black text-[#0F172A]">{paidInvoices.length}</div>
+   443→            <div className="text-xs text-slate-500 mt-0.5">Settled Statements</div>
+   444→          </div>
+   445→          <div className="text-xs font-bold text-emerald-700 mt-3 pt-3 border-t border-slate-100 truncate">
+   446→            {summarizeByCurrency(paidInvoices, primaryCurrency)} paid
+   447→          </div>
+   448→        </div>
+   449→
+   450→        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+   451→          <div>
+   452→            <div className="flex items-center justify-between mb-3">
+   453→              <div className="w-9 h-9 rounded-2xl bg-amber-50 flex items-center justify-center">
+   454→                <Clock className="w-4 h-4 text-amber-600" />
+   455→              </div>
+   456→              <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
+   457→                Open
+   458→              </span>
+   459→            </div>
+   460→            <div className="text-2xl font-black text-[#0F172A]">{pendingInvoices.length}</div>
+   461→            <div className="text-xs text-slate-500 mt-0.5">Awaiting Settlement</div>
+   462→          </div>
+   463→          <div className="text-xs font-bold text-amber-700 mt-3 pt-3 border-t border-slate-100 truncate">
+   464→            {pendingInvoices.length > 0
+   465→              ? `${summarizeByCurrency(pendingInvoices, primaryCurrency)} open`
+   466→              : 'Zero open balance'}
+   467→          </div>
+   468→        </div>
+   469→
+   470→        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+   471→          <div>
+   472→            <div className="flex items-center justify-between mb-3">
+   473→              <div className="w-9 h-9 rounded-2xl bg-rose-50 flex items-center justify-center">
+   474→                <AlertTriangle className="w-4 h-4 text-rose-600" />
+   475→              </div>
+   476→              <span
+   477→                className={cn(
+   478→                  'text-[10px] font-bold px-2 py-0.5 rounded-full',
+   479→                  overdueInvoices.length === 0
+   480→                    ? 'bg-emerald-50 text-emerald-700'
+   481→                    : 'bg-rose-50 text-rose-700',
+   482→                )}
+   483→              >
+   484→                {overdueInvoices.length === 0 ? 'Clean' : 'Past Due'}
+   485→              </span>
+   486→            </div>
+   487→            <div className="text-2xl font-black text-[#0F172A]">{overdueInvoices.length}</div>
+   488→            <div className="text-xs text-slate-500 mt-0.5">Overdue Statements</div>
+   489→          </div>
+   490→          <div
+   491→            className={cn(
+   492→              'text-xs font-bold mt-3 pt-3 border-t border-slate-100 truncate',
+   493→              overdueInvoices.length === 0 ? 'text-slate-400' : 'text-rose-600',
+   494→            )}
+   495→          >
+   496→            {overdueInvoices.length === 0
+   497→              ? 'No overdue balances'
+   498→              : `${summarizeByCurrency(overdueInvoices, primaryCurrency)} overdue`}
+   499→          </div>
+   500→        </div>
+   501→
+   502→        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+   503→          <div>
+   504→            <div className="flex items-center justify-between mb-3">
+   505→              <div className="w-9 h-9 rounded-2xl bg-blue-50 flex items-center justify-center">
+   506→                <Zap className="w-4 h-4 text-blue-600" />
+   507→              </div>
+   508→              <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
+   509→                Cloud Care
+   510→              </span>
+   511→            </div>
+   512→            <div className="text-xl font-black text-[#0F172A] truncate">
+   513→              {activeSubscription?.plan?.name ?? 'On-Demand'}
+   514→            </div>
+   515→            <div className="text-xs text-slate-500 mt-0.5">
+   516→              {activeSubscription ? `${titleCase(activeSubscription.billingCycle)} Retainer` : 'No recurring retainer'}
+   517→            </div>
+   518→          </div>
+   519→          <div className="text-xs font-bold text-blue-700 mt-3 pt-3 border-t border-slate-100 truncate">
+   520→            {activeSubscription?.renewalDate
+   521→              ? `Renews ${formatDate(activeSubscription.renewalDate)}`
+   522→              : 'Optional post-launch care'}
+   523→          </div>
+   524→        </div>
+   525→      </div>
+   526→
+   527→      {/* Subscription Standing Card (Truthful for both Care Subscribers & One-Time Build Clients) */}
+   528→      {activeSubscription ? (
+   529→        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 shadow-xs">
+   530→          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+   531→            <div className="max-w-xl">
+   532→              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/60 text-blue-700 text-xs font-bold mb-2">
+   533→                <Zap className="w-3.5 h-3.5 text-blue-600" />
+   534→                <span>Active Managed Cloud Care</span>
+   535→              </div>
+   536→              <h2 className="text-xl font-black text-[#0F172A]">
+   537→                {activeSubscription.plan?.name ?? 'Managed Care Plan'}
+   538→              </h2>
+   539→              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+   540→                Includes {activeSubscription.plan?.uptimeSla ?? '99.95%'} uptime SLA, automated offsite backups, TLS renewal, and priority engineering triage.
+   541→              </p>
+   542→            </div>
+   543→
+   544→            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 min-w-[260px] space-y-2">
+   545→              <div className="flex justify-between text-xs">
+   546→                <span className="text-slate-400">Billing Cycle:</span>
+   547→                <span className="font-extrabold text-[#0F172A]">
+   548→                  {titleCase(activeSubscription.billingCycle)}
+   549→                </span>
+   550→              </div>
+   551→              <div className="flex justify-between text-xs">
+   552→                <span className="text-slate-400">Next Renewal:</span>
+   553→                <span className="font-semibold text-slate-700">
+   554→                  {activeSubscription.renewalDate ? formatDate(activeSubscription.renewalDate) : '—'}
+   555→                </span>
+   556→              </div>
+   557→              <div className="flex justify-between text-xs">
+   558→                <span className="text-slate-400">Payment Rail:</span>
+   559→                <span className="font-bold text-emerald-700">
+   560→                  {providerLabel(activeSubscription.provider)}
+   561→                </span>
+   562→              </div>
+   563→              <div className="pt-2 border-t border-slate-200/80 flex justify-end">
+   564→                <Link
+   565→                  href="/portal/packages?tab=care"
+   566→                  className="text-xs font-bold text-[#2563EB] hover:underline inline-flex items-center gap-1"
+   567→                >
+   568→                  Change or Upgrade Tier <ArrowUpRight className="w-3.5 h-3.5" />
+   569→                </Link>
+   570→              </div>
+   571→            </div>
+   572→          </div>
+   573→        </div>
+   574→      ) : (
+   575→        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5">
+   576→          <div className="max-w-2xl">
+   577→            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold mb-2">
+   578→              <Zap className="w-3.5 h-3.5 text-[#2563EB]" />
+   579→              <span>Project Milestone Billing Active</span>
+   580→            </div>
+   581→            <h2 className="text-lg font-extrabold text-[#0F172A]">
+   582→              No recurring Cloud Care subscription attached yet
+   583→            </h2>
+   584→            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+   585→              Your workspace is unlocked under your scoped build deposit. When you are ready for launch, you can optionally activate a monthly Managed Cloud Care &amp; SLA retainer for 24/7 uptime monitoring, automated S3 backups, and continuous updates.
+   586→            </p>
+   587→          </div>
+   588→          <Link
+   589→            href="/portal/packages?tab=care"
+   590→            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 hover:border-[#2563EB] hover:text-[#2563EB] text-xs font-bold text-slate-700 shrink-0 transition-colors"
+   591→          >
+   592→            Explore Care Plans <ArrowUpRight className="w-3.5 h-3.5" />
+   593→          </Link>
+   594→        </div>
+   595→      )}
+   596→
+   597→      {/* Invoices History Table Container */}
+   598→      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+   599→        <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+   600→          <div>
+   601→            <h3 className="font-extrabold text-[#0F172A] text-base flex items-center gap-2">
+   602→              <FileText className="w-4 h-4 text-[#2563EB]" />
+   603→              Commercial Statement History ({filteredInvoices.length})
+   604→            </h3>
+   605→            <p className="text-xs text-slate-400 mt-0.5">
+   606→              Itemized invoices and official settlement receipts for your organization.
+   607→            </p>
+   608→          </div>
+   609→
+   610→          <div className="flex flex-wrap items-center gap-3">
+   611→            <div className="relative min-w-[200px]">
+   612→              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+   613→              <input
+   614→                type="text"
+   615→                placeholder="Search invoice # or note…"
+   616→                value={searchQuery}
+   617→                onChange={e => setSearchQuery(e.target.value)}
+   618→                className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   619→              />
+   620→            </div>
+   621→
+   622→            <div className="inline-flex p-1 rounded-xl bg-slate-100 text-xs font-semibold text-slate-600">
+   623→              {(['ALL', 'PAID', 'AWAITING', 'OVERDUE'] as const).map(tab => (
+   624→                <button
+   625→                  key={tab}
+   626→                  type="button"
+   627→                  onClick={() => setStatusFilter(tab)}
+   628→                  className={cn(
+   629→                    'px-3 py-1 rounded-lg transition-all',
+   630→                    statusFilter === tab
+   631→                      ? 'bg-white text-[#0F172A] shadow-xs font-bold'
+   632→                      : 'text-slate-500 hover:text-slate-800',
+   633→                  )}
+   634→                >
+   635→                  {tab === 'ALL'
+   636→                    ? 'All'
+   637→                    : tab === 'PAID'
+   638→                      ? 'Paid'
+   639→                      : tab === 'AWAITING'
+   640→                        ? 'Open'
+   641→                        : 'Overdue'}
+   642→                </button>
+   643→              ))}
+   644→            </div>
+   645→          </div>
+   646→        </div>
+   647→
+   648→        <div className="overflow-x-auto">
+   649→          <table className="min-w-full divide-y divide-slate-100 text-xs">
+   650→            <thead className="bg-slate-50/80 text-[11px] font-bold uppercase text-slate-500 text-left">
+   651→              <tr>
+   652→                <th className="py-3 px-4">Invoice #</th>
+   653→                <th className="py-3 px-4">Description</th>
+   654→                <th className="py-3 px-4">Amount</th>
+   655→                <th className="py-3 px-4">Status</th>
+   656→                <th className="py-3 px-4">Settlement Ref</th>
+   657→                <th className="py-3 px-4">Due Date</th>
+   658→                <th className="py-3 px-4">Issued</th>
+   659→                <th className="py-3 px-4 text-right">Actions</th>
+   660→              </tr>
+   661→            </thead>
+   662→            <tbody className="divide-y divide-slate-100">
+   663→              {isLoading ? (
+   664→                <TableSkeletonRows rows={4} cols={8} />
+   665→              ) : isError ? (
+   666→                <tr>
+   667→                  <td colSpan={8} className="px-4 py-8">
+   668→                    <QueryError message="Your invoices could not be loaded." onRetry={() => refetch()} />
+   669→                  </td>
+   670→                </tr>
+   671→              ) : filteredInvoices.length === 0 ? (
+   672→                <tr>
+   673→                  <td colSpan={8} className="px-4 py-12">
+   674→                    <EmptyState
+   675→                      title={searchQuery || statusFilter !== 'ALL' ? 'No matching statements' : 'No statements on record'}
+   676→                      hint="Project deposit invoices and recurring care statements appear here automatically."
+   677→                    />
+   678→                  </td>
+   679→                </tr>
+   680→              ) : (
+   681→                filteredInvoices.map(inv => {
+   682→                  const sc = statusConfig[inv.status] ?? statusConfig.SENT;
+   683→                  const isPaid = inv.status === 'PAID';
+   684→                  const isPayable = isAwaitingPayment(inv.status) || inv.status === 'OVERDUE';
+   685→                  const payLog = inv.paymentLogs?.[0];
+   686→                  const firstLineDesc =
+   687→                    Array.isArray(inv.lineItems) &&
+   688→                    typeof inv.lineItems[0]?.description === 'string'
+   689→                      ? String(inv.lineItems[0].description)
+   690→                      : null;
+   691→
+   692→                  return (
+   693→                    <tr key={inv.id} className="hover:bg-slate-50/60 transition-colors">
+   694→                      <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
+   695→                        {inv.invoiceNumber}
+   696→                      </td>
+   697→
+   698→                      <td className="py-3.5 px-4 font-medium text-[#0F172A] max-w-xs">
+   699→                        <div className="truncate">
+   700→                          {inv.notes || firstLineDesc || (
+   701→                            <span className="text-slate-400 italic">Commercial Statement</span>
+   702→                          )}
+   703→                        </div>
+   704→                      </td>
+   705→
+   706→                      <td className="py-3.5 px-4 font-black text-[#0F172A] whitespace-nowrap">
+   707→                        {formatMoney(inv.amount, inv.currency)}
+   708→                      </td>
+   709→
+   710→                      <td className="py-3.5 px-4 whitespace-nowrap">
+   711→                        <span
+   712→                          className={cn(
+   713→                            'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold',
+   714→                            sc.color,
+   715→                          )}
+   716→                        >
+   717→                          {sc.icon}
+   718→                          {sc.label}
+   719→                        </span>
+   720→                      </td>
+   721→
+   722→                      <td className="py-3.5 px-4">
+   723→                        {isPaid ? (
+   724→                          <div className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 max-w-[150px] truncate">
+   725→                            <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+   726→                            <span className="truncate">{payLog?.providerRef || 'Settled'}</span>
+   727→                          </div>
+   728→                        ) : (
+   729→                          <span className="text-[11px] text-slate-400">Unsettled</span>
+   730→                        )}
+   731→                      </td>
+   732→
+   733→                      <td className="py-3.5 px-4 text-slate-500 font-medium whitespace-nowrap">
+   734→                        {formatDate(inv.dueDate)}
+   735→                      </td>
+   736→
+   737→                      <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
+   738→                        {formatDate(inv.createdAt)}
+   739→                      </td>
+   740→
+   741→                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+   742→                        <div className="inline-flex items-center gap-2 justify-end">
+   743→                          <button
+   744→                            type="button"
+   745→                            onClick={() => setSelectedInvoiceForInspect(inv)}
+   746→                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors"
+   747→                            title="Inspect itemized tax breakdown"
+   748→                          >
+   749→                            <Eye className="w-3.5 h-3.5 text-slate-500" />
+   750→                            Breakdown
+   751→                          </button>
+   752→                          {isPayable && (
+   753→                            <button
+   754→                              type="button"
+   755→                              onClick={() => openPayModal(inv)}
+   756→                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-xs"
+   757→                            >
+   758→                              <CreditCard className="w-3 h-3" />
+   759→                              Pay Now
+   760→                            </button>
+   761→                          )}
+   762→
+   763→                          <button
+   764→                            type="button"
+   765→                            onClick={() => handleDownloadPdf(inv)}
+   766→                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors"
+   767→                          >
+   768→                            <Download className="w-3.5 h-3.5 text-slate-500" />
+   769→                            PDF
+   770→                          </button>
+   771→                        </div>
+   772→                      </td>
+   773→                    </tr>
+   774→                  );
+   775→                })
+   776→              )}
+   777→            </tbody>
+   778→          </table>
+   779→        </div>
+   780→      </div>
+   781→
+   782→      {/* Interactive Pay Now Modal */}
+   783→      {selectedInvoiceForPay && (
+   784→        <div
+   785→          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+   786→          role="dialog"
+   787→          aria-modal="true"
+   788→          aria-labelledby="settle-statement-title"
+   789→        >
+   790→          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain shadow-2xl border border-slate-200">
+   791→            <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+   792→              <div>
+   793→                <h3 id="settle-statement-title" className="text-xl font-black text-[#0F172A]">Settle Statement</h3>
+   794→                <p className="text-xs text-slate-400 mt-0.5">
+   795→                  Invoice{' '}
+   796→                  <span className="font-mono font-bold text-slate-700">
+   797→                    {selectedInvoiceForPay.invoiceNumber}
+   798→                  </span>{' '}
+   799→                  • {formatMoney(selectedInvoiceForPay.amount, selectedInvoiceForPay.currency)}
+   800→                </p>
+   801→              </div>
+   802→              <button
+   803→                type="button"
+   804→                onClick={() => {
+   805→                  setSelectedInvoiceForPay(null);
+   806→                  setStkResult(null);
+   807→                  setPayError(null);
+   808→                }}
+   809→                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors"
+   810→              >
+   811→                <X className="w-5 h-5" />
+   812→              </button>
+   813→            </div>
+   814→
+   815→            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 mb-6 text-xs font-bold text-slate-600">
+   816→              <button
+   817→                type="button"
+   818→                onClick={() => {
+   819→                  setPaymentMethodTab('mpesa');
+   820→                  setPayError(null);
+   821→                }}
+   822→                className={cn(
+   823→                  'py-2 rounded-xl transition-all flex items-center justify-center gap-1.5',
+   824→                  paymentMethodTab === 'mpesa'
+   825→                    ? 'bg-white text-emerald-700 shadow-xs'
+   826→                    : 'hover:text-slate-900',
+   827→                )}
+   828→              >
+   829→                <Smartphone className="w-3.5 h-3.5" />
+   830→                M-Pesa STK
+   831→              </button>
+   832→              <button
+   833→                type="button"
+   834→                onClick={() => {
+   835→                  setPaymentMethodTab('card');
+   836→                  setPayError(null);
+   837→                }}
+   838→                className={cn(
+   839→                  'py-2 rounded-xl transition-all flex items-center justify-center gap-1.5',
+   840→                  paymentMethodTab === 'card'
+   841→                    ? 'bg-white text-indigo-700 shadow-xs'
+   842→                    : 'hover:text-slate-900',
+   843→                )}
+   844→              >
+   845→                <CreditCard className="w-3.5 h-3.5" />
+   846→                Card Checkout
+   847→              </button>
+   848→            </div>
+   849→
+   850→            {paymentMethodTab === 'mpesa' && (
+   851→              <div className="space-y-4">
+   852→                {stkResult ? (
+   853→                  <div className="space-y-3">
+   854→                    <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed flex items-start gap-2">
+   855→                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+   856→                      <span>
+   857→                        <strong>M-Pesa prompt dispatched</strong> — {stkResult.message}
+   858→                        <br />
+   859→                        Invoice <span className="font-mono font-bold">{stkResult.invoiceNumber}</span>{' '}
+   860→                        reconciles automatically once your PIN is confirmed.
+   861→                      </span>
+   862→                    </div>
+   863→                    <button
+   864→                      type="button"
+   865→                      onClick={() => {
+   866→                        setSelectedInvoiceForPay(null);
+   867→                        setStkResult(null);
+   868→                        refetch();
+   869→                      }}
+   870→                      className="w-full py-3 bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors"
+   871→                    >
+   872→                      Done — Refreshing Status
+   873→                    </button>
+   874→                  </div>
+   875→                ) : (
+   876→                  <div className="space-y-4">
+   877→                    <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 text-xs text-emerald-900 leading-relaxed">
+   878→                      Enter your Safaricom M-Pesa number to receive an instant STK Push PIN prompt on your phone.
+   879→                    </div>
+   880→
+   881→                    {selectedInvoiceForPay.currency !== 'KES' && (
+   882→                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+   883→                        This statement is denominated in {selectedInvoiceForPay.currency}. Switch to the Card Checkout tab above to pay.
+   884→                      </div>
+   885→                    )}
+   886→
+   887→                    <div>
+   888→                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+   889→                        M-Pesa Phone Number
+   890→                      </label>
+   891→                      <input
+   892→                        type="tel"
+   893→                        value={phoneNumber}
+   894→                        onChange={e => setPhoneNumber(e.target.value)}
+   895→                        placeholder="0712 345 678"
+   896→                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none font-mono"
+   897→                      />
+   898→                    </div>
+   899→
+   900→                    <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs flex justify-between items-center">
+   901→                      <span className="text-slate-500">Payable Amount:</span>
+   902→                      <span className="text-base font-black text-[#0F172A]">
+   903→                        {formatMoney(selectedInvoiceForPay.amount, selectedInvoiceForPay.currency)}
+   904→                      </span>
+   905→                    </div>
+   906→
+   907→                    {payError && (
+   908→                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-900">
+   909→                        {payError}
+   910→                      </div>
+   911→                    )}
+   912→
+   913→                    <button
+   914→                      type="button"
+   915→                      onClick={handleTriggerSTK}
+   916→                      disabled={mpesaPay.isPending || selectedInvoiceForPay.currency !== 'KES'}
+   917→                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+   918→                    >
+   919→                      {mpesaPay.isPending ? (
+   920→                        <>
+   921→                          <RefreshCw className="w-4 h-4 animate-spin" />
+   922→                          Sending M-Pesa Prompt…
+   923→                        </>
+   924→                      ) : (
+   925→                        <>
+   926→                          <Smartphone className="w-4 h-4" />
+   927→                          Send M-Pesa STK Push
+   928→                        </>
+   929→                      )}
+   930→                    </button>
+   931→                  </div>
+   932→                )}
+   933→              </div>
+   934→            )}
+   935→
+   936→            {paymentMethodTab === 'card' && (
+   937→              <div className="space-y-4">
+   938→                <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 text-xs text-indigo-900 leading-relaxed">
+   939→                  Pay securely via Visa, Mastercard, or Apple Pay through Paystack PCI-DSS Level 1 checkout. Your statement settles automatically upon return.
+   940→                </div>
+   941→
+   942→                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs flex justify-between items-center">
+   943→                  <span className="text-slate-500">Payable Amount:</span>
+   944→                  <span className="text-base font-black text-[#0F172A]">
+   945→                    {formatMoney(selectedInvoiceForPay.amount, selectedInvoiceForPay.currency)}
+   946→                  </span>
+   947→                </div>
+   948→
+   949→                {payError && (
+   950→                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-900">
+   951→                    {payError}
+   952→                  </div>
+   953→                )}
+   954→
+   955→                <button
+   956→                  type="button"
+   957→                  onClick={handleCardPay}
+   958→                  disabled={cardPay.isPending}
+   959→                  className="w-full py-3 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+   960→                >
+   961→                  {cardPay.isPending ? (
+   962→                    <>
+   963→                      <RefreshCw className="w-4 h-4 animate-spin" />
+   964→                      Opening Secure Checkout…
+   965→                    </>
+   966→                  ) : (
+   967→                    <>
+   968→                      <CreditCard className="w-4 h-4" />
+   969→                      Pay {formatMoney(selectedInvoiceForPay.amount, selectedInvoiceForPay.currency)} by Card
+   970→                    </>
+   971→                  )}
+   972→                </button>
+   973→              </div>
+   974→            )}
+   975→          </div>
+   976→        </div>
+   977→      )}
+   978→
+   979→      {/* Itemized Tax & Statement Breakdown Modal */}
+   980→      {selectedInvoiceForInspect && (() => {
+   981→        const inspectBreakdown = computeInvoiceTaxBreakdown(selectedInvoiceForInspect);
+   982→        const inspectItems = Array.isArray(selectedInvoiceForInspect.lineItems) && selectedInvoiceForInspect.lineItems.length > 0
+   983→          ? selectedInvoiceForInspect.lineItems
+   984→          : [{ description: selectedInvoiceForInspect.notes || 'BazionWeb Engineering & Cloud Services', quantity: 1, amount: Number(selectedInvoiceForInspect.amount || 0) }];
+   985→        const inspectPayable = isAwaitingPayment(selectedInvoiceForInspect.status) || selectedInvoiceForInspect.status === 'OVERDUE';
+   986→        return (
+   987→          <div
+   988→            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+   989→            role="dialog"
+   990→            aria-modal="true"
+   991→            aria-labelledby="inspect-statement-title"
+   992→          >
+   993→            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-2xl w-full max-h-[90dvh] overflow-y-auto overscroll-contain shadow-2xl border border-slate-200">
+   994→              <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+   995→                <div>
+   996→                  <h3 id="inspect-statement-title" className="text-xl font-black text-[#0F172A]">
+   997→                    Statement Breakdown
+   998→                  </h3>
+   999→                  <p className="text-xs text-slate-500 mt-0.5">
+  1000→                    Invoice <span className="font-mono font-bold text-slate-800">{selectedInvoiceForInspect.invoiceNumber}</span> • Issued {formatDate(selectedInvoiceForInspect.createdAt)} • Due {formatDate(selectedInvoiceForInspect.dueDate)}
+  1001→                  </p>
+  1002→                </div>
+  1003→                <button
+  1004→                  type="button"
+  1005→                  onClick={() => setSelectedInvoiceForInspect(null)}
+  1006→                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors"
+  1007→                >
+  1008→                  <X className="w-5 h-5" />
+  1009→                </button>
+  1010→              </div>
+  1011→
+  1012→              <div className="rounded-2xl border border-slate-200 overflow-hidden mb-5">
+  1013→                <table className="w-full text-left border-collapse text-xs">
+  1014→                  <thead>
+  1015→                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+  1016→                      <th className="py-2.5 px-4">Description</th>
+  1017→                      <th className="py-2.5 px-3 text-center">Qty</th>
+  1018→                      <th className="py-2.5 px-4 text-right">Amount</th>
+  1019→                    </tr>
+  1020→                  </thead>
+  1021→                  <tbody className="divide-y divide-slate-100">
+  1022→                    {inspectItems.map((item, idx) => (
+  1023→                      <tr key={idx} className="text-slate-700">
+  1024→                        <td className="py-3 px-4 font-medium">{String(item.description || item.label || 'BazionWeb Service')}</td>
+  1025→                        <td className="py-3 px-3 text-center">{Number(item.quantity ?? 1)}</td>
+  1026→                        <td className="py-3 px-4 text-right font-semibold text-slate-900">
+  1027→                          {formatMoney(Number(item.amount ?? item.total ?? selectedInvoiceForInspect.amount ?? 0), selectedInvoiceForInspect.currency)}
+  1028→                        </td>
+  1029→                      </tr>
+  1030→                    ))}
+  1031→                  </tbody>
+  1032→                </table>
+  1033→              </div>
+  1034→
+  1035→              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs mb-6">
+  1036→                <div className="flex justify-between text-slate-600">
+  1037→                  <span>Subtotal (Net):</span>
+  1038→                  <span className="font-semibold text-slate-900">
+  1039→                    {formatMoney(inspectBreakdown.subtotal, selectedInvoiceForInspect.currency)}
+  1040→                  </span>
+  1041→                </div>
+  1042→                {inspectBreakdown.vatAmount > 0 && (
+  1043→                  <div className="flex justify-between text-slate-600">
+  1044→                    <span>{inspectBreakdown.vatLabel}:</span>
+  1045→                    <span className="font-semibold text-slate-900">
+  1046→                      {formatMoney(inspectBreakdown.vatAmount, selectedInvoiceForInspect.currency)}
+  1047→                    </span>
+  1048→                  </div>
+  1049→                )}
+  1050→                <div className="flex justify-between text-sm font-black text-[#0F172A] pt-2 border-t border-slate-200">
+  1051→                  <span>Invoice Total:</span>
+  1052→                  <span>{formatMoney(inspectBreakdown.total, selectedInvoiceForInspect.currency)}</span>
+  1053→                </div>
+  1054→                <div className="flex justify-between text-emerald-700 font-semibold">
+  1055→                  <span>Amount Paid:</span>
+  1056→                  <span>{formatMoney(inspectBreakdown.amountPaid, selectedInvoiceForInspect.currency)}</span>
+  1057→                </div>
+  1058→                <div className={cn(
+  1059→                  'flex justify-between text-sm font-extrabold pt-2 border-t border-dashed border-slate-300',
+  1060→                  inspectBreakdown.balanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'
+  1061→                )}>
+  1062→                  <span>Balance Due:</span>
+  1063→                  <span>{formatMoney(inspectBreakdown.balanceDue, selectedInvoiceForInspect.currency)}</span>
+  1064→                </div>
+  1065→              </div>
+  1066→
+  1067→              <div className="flex flex-wrap items-center justify-end gap-2">
+  1068→                <button
+  1069→                  type="button"
+  1070→                  onClick={() => handleDownloadPdf(selectedInvoiceForInspect)}
+  1071→                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors"
+  1072→                >
+  1073→                  <Download className="w-3.5 h-3.5" />
+  1074→                  Download PDF
+  1075→                </button>
+  1076→                {inspectPayable && (
+  1077→                  <button
+  1078→                    type="button"
+  1079→                    onClick={() => {
+  1080→                      const target = selectedInvoiceForInspect;
+  1081→                      setSelectedInvoiceForInspect(null);
+  1082→                      openPayModal(target);
+  1083→                    }}
+  1084→                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+  1085→                  >
+  1086→                    <CreditCard className="w-3.5 h-3.5" />
+  1087→                    Pay Now
+  1088→                  </button>
+  1089→                )}
+  1090→              </div>
+  1091→            </div>
+  1092→          </div>
+  1093→        );
+  1094→      })()}
+  1095→    </div>
+  1096→  );
+  1097→}
+  1098→

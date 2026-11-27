@@ -1,0 +1,1118 @@
+     1→'use client';
+     2→
+     3→import React, { useState, useEffect } from 'react';
+     4→import Link from 'next/link';
+     5→import {
+     6→  Search,
+     7→  Plus,
+     8→  ExternalLink,
+     9→  X,
+    10→  KeyRound,
+    11→  Lock,
+    12→  Eye,
+    13→  EyeOff,
+    14→  Copy,
+    15→  Check,
+    16→  ShieldCheck,
+    17→  Globe,
+    18→  CreditCard,
+    19→  Server,
+    20→  Code2,
+    21→  Database,
+    22→  AlertCircle,
+    23→  Loader2,
+    24→  UserCheck,
+    25→  Pencil,
+    26→  RefreshCw,
+    27→  Mail,
+    28→  ShieldAlert,
+    29→  CheckCircle2,
+    30→} from 'lucide-react';
+    31→import {
+    32→  useAdminClients,
+    33→  useAdminHosting,
+    34→  useClientVault,
+    35→  useRevealClientVaultSecret,
+    36→  useUpdateClient,
+    37→  useResendClientInvite,
+    38→  useSyncClientOnboarding,
+    39→} from '@/hooks/useAdminData';
+    40→import { adminApi } from '@/lib/api';
+    41→import { SectionLoading, QueryError, EmptyState } from '@/components/ui/QueryState';
+    42→import { formatDate } from '@/lib/format';
+    43→import { ManualClientCreateModal } from '@/components/admin/ManualClientCreateModal';
+    44→import { pulse } from '@/components/pulse';
+    45→
+    46→interface ClientRow {
+    47→  id: string;
+    48→  name: string;
+    49→  contact: string;
+    50→  email: string;
+    51→  phone: string;
+    52→  address: string;
+    53→  country: string;
+    54→  taxPin: string;
+    55→  domain: string;
+    56→  plan: string;
+    57→  tier: string;
+    58→  status: string;
+    59→  tickets: number;
+    60→  mrr: number;
+    61→  renewal: string;
+    62→}
+    63→
+    64→function getCategoryMeta(cat: string) {
+    65→  switch (cat) {
+    66→    case 'DOMAIN_REGISTRAR':
+    67→      return { label: 'Domain Registrar', icon: Globe, badge: 'bg-teal-50 text-teal-800 border-teal-200' };
+    68→    case 'PAYMENT_GATEWAY':
+    69→      return { label: 'Payment Gateway (M-Pesa / Card)', icon: CreditCard, badge: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+    70→    case 'API_KEY':
+    71→      return { label: 'Third-Party API Key', icon: Code2, badge: 'bg-blue-50 text-blue-800 border-blue-200' };
+    72→    case 'HOSTING_SSH':
+    73→      return { label: 'Server / SSH / Hosting', icon: Server, badge: 'bg-indigo-50 text-indigo-800 border-indigo-200' };
+    74→    case 'DATABASE':
+    75→      return { label: 'Database URI / Secret', icon: Database, badge: 'bg-purple-50 text-purple-800 border-purple-200' };
+    76→    case 'CMS_ADMIN':
+    77→      return { label: 'CMS / Workspace Admin', icon: KeyRound, badge: 'bg-amber-50 text-amber-800 border-amber-200' };
+    78→    default:
+    79→      return { label: 'Encrypted Credential', icon: Lock, badge: 'bg-slate-100 text-slate-800 border-slate-200' };
+    80→  }
+    81→}
+    82→
+    83→function ClientDetailModal({
+    84→  client,
+    85→  initialTab = 'overview',
+    86→  onClose,
+    87→  onUpdated,
+    88→}: {
+    89→  client: ClientRow;
+    90→  initialTab?: 'overview' | 'edit' | 'vault';
+    91→  onClose: () => void;
+    92→  onUpdated: () => void;
+    93→}) {
+    94→  const [activeTab, setActiveTab] = useState<'overview' | 'edit' | 'vault'>(initialTab);
+    95→
+    96→  // Edit form state
+    97→  const [businessName, setBusinessName] = useState(client.name);
+    98→  const [contactName, setContactName] = useState(client.contact);
+    99→  const [email, setEmail] = useState(client.email);
+   100→  const [phone, setPhone] = useState(client.phone);
+   101→  const [address, setAddress] = useState(client.address);
+   102→  const [country, setCountry] = useState(client.country || 'KE');
+   103→  const [taxPin, setTaxPin] = useState(client.taxPin);
+   104→  const [planTier, setPlanTier] = useState<string>(client.tier);
+   105→  const [status, setStatus] = useState<string>(client.status);
+   106→
+   107→  const [isSubmitting, setIsSubmitting] = useState(false);
+   108→  const [editError, setEditError] = useState<string | null>(null);
+   109→  const [editSuccess, setEditSuccess] = useState<string | null>(null);
+   110→
+   111→  // Quick Action in-flight states
+   112→  const [actionNotice, setActionNotice] = useState<string | null>(null);
+   113→  const [actionError, setActionError] = useState<string | null>(null);
+   114→  const [isActionRunning, setIsActionRunning] = useState(false);
+   115→
+   116→  // Vault state
+   117→  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
+   118→  const [revealingId, setRevealingId] = useState<string | null>(null);
+   119→  const [copiedId, setCopiedId] = useState<string | null>(null);
+   120→  const [revealError, setRevealError] = useState<string | null>(null);
+   121→
+   122→  const updateClientMutation = useUpdateClient();
+   123→  const resendInviteMutation = useResendClientInvite();
+   124→  const syncOnboardingMutation = useSyncClientOnboarding();
+   125→  const vaultQuery = useClientVault(client.id);
+   126→  const revealMutation = useRevealClientVaultSecret();
+   127→
+   128→  const secrets = vaultQuery.data ?? [];
+   129→
+   130→  // Synchronize internal form state when client prop updates
+   131→  useEffect(() => {
+   132→    setBusinessName(client.name);
+   133→    setContactName(client.contact);
+   134→    setEmail(client.email);
+   135→    setPhone(client.phone);
+   136→    setAddress(client.address);
+   137→    setCountry(client.country || 'KE');
+   138→    setTaxPin(client.taxPin);
+   139→    setPlanTier(client.tier);
+   140→    setStatus(client.status);
+   141→  }, [client]);
+   142→
+   143→  const handleSaveEdit = async (e: React.FormEvent) => {
+   144→    e.preventDefault();
+   145→    setIsSubmitting(true);
+   146→    setEditError(null);
+   147→    setEditSuccess(null);
+   148→
+   149→    if (!businessName.trim()) {
+   150→      setEditError('Business organization name is required.');
+   151→      setIsSubmitting(false);
+   152→      return;
+   153→    }
+   154→    if (!contactName.trim()) {
+   155→      setEditError('Primary contact name is required.');
+   156→      setIsSubmitting(false);
+   157→      return;
+   158→    }
+   159→    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+   160→      setEditError('A valid account email address is required.');
+   161→      setIsSubmitting(false);
+   162→      return;
+   163→    }
+   164→
+   165→    try {
+   166→      await pulse.track(
+   167→        () => updateClientMutation.mutateAsync({
+   168→          id: client.id,
+   169→          data: {
+   170→            businessName: businessName.trim(),
+   171→            contactName: contactName.trim(),
+   172→            email: email.trim().toLowerCase(),
+   173→            phone: phone.trim() || null,
+   174→            address: address.trim() || null,
+   175→            country: country.trim() || null,
+   176→            taxPin: taxPin.trim() || null,
+   177→            planTier: planTier as any,
+   178→            status: status as any,
+   179→          },
+   180→        }),
+   181→        {
+   182→          pending: `Updating ${businessName.trim()}…`,
+   183→          success: `Client ${businessName.trim()} updated`,
+   184→          scope: 'clients',
+   185→        },
+   186→      );
+   187→
+   188→      setEditSuccess('Client information, plan alignment, and user identity updated successfully.');
+   189→      onUpdated();
+   190→      setTimeout(() => setEditSuccess(null), 3500);
+   191→    } catch (err: any) {
+   192→      setEditError(err?.response?.data?.message || err?.message || 'Failed to update client.');
+   193→    } finally {
+   194→      setIsSubmitting(false);
+   195→    }
+   196→  };
+   197→
+   198→  const handleResendInvite = async () => {
+   199→    setIsActionRunning(true);
+   200→    setActionNotice(null);
+   201→    setActionError(null);
+   202→    try {
+   203→      await pulse.track(
+   204→        async () => {
+   205→          const res = await resendInviteMutation.mutateAsync(client.id);
+   206→          if (res?.claimUrl) {
+   207→            await adminApi
+   208→              .dispatchAdminLinkEmail({
+   209→                to: client.email,
+   210→                url: res.claimUrl,
+   211→                clientName: client.name,
+   212→                type: 'claim',
+   213→              })
+   214→              .catch(() => undefined);
+   215→          }
+   216→          return res;
+   217→        },
+   218→        {
+   219→          pending: `Minting fresh claim link for ${client.email}…`,
+   220→          success: `Claim link sent to ${client.email}`,
+   221→          scope: 'clients',
+   222→        },
+   223→      );
+   224→      setActionNotice(`Fresh 72-hour claim link minted and emailed to ${client.email}!`);
+   225→      setTimeout(() => setActionNotice(null), 4000);
+   226→    } catch (err: any) {
+   227→      setActionError(err?.response?.data?.message || 'Could not reissue claim link.');
+   228→      setTimeout(() => setActionError(null), 4000);
+   229→    } finally {
+   230→      setIsActionRunning(false);
+   231→    }
+   232→  };
+   233→
+   234→  const handleSyncOnboarding = async () => {
+   235→    setIsActionRunning(true);
+   236→    setActionNotice(null);
+   237→    setActionError(null);
+   238→    try {
+   239→      await pulse.track(
+   240→        () => syncOnboardingMutation.mutateAsync(client.id),
+   241→        {
+   242→          pending: `Synchronizing onboarding for ${client.name}…`,
+   243→          success: `Onboarding workspace synchronized`,
+   244→          scope: 'clients',
+   245→        },
+   246→      );
+   247→      setActionNotice(`Onboarding workspace synchronized and verified for ${client.name}.`);
+   248→      onUpdated();
+   249→      setTimeout(() => setActionNotice(null), 4000);
+   250→    } catch (err: any) {
+   251→      setActionError(err?.response?.data?.message || 'Failed to sync onboarding state.');
+   252→      setTimeout(() => setActionError(null), 4000);
+   253→    } finally {
+   254→      setIsActionRunning(false);
+   255→    }
+   256→  };
+   257→
+   258→  const handleToggleStatus = async () => {
+   259→    const nextStatus = status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+   260→    const confirmed = await pulse.confirm({
+   261→      title: `${nextStatus === 'SUSPENDED' ? 'Suspend' : 'Activate'} ${client.name}?`,
+   262→      detail: `This will update the client's account standing to ${nextStatus}.`,
+   263→      confirmLabel: `${nextStatus === 'SUSPENDED' ? 'Suspend' : 'Activate'} Client`,
+   264→      danger: nextStatus === 'SUSPENDED',
+   265→    });
+   266→    if (!confirmed) return;
+   267→    setIsActionRunning(true);
+   268→    setActionNotice(null);
+   269→    setActionError(null);
+   270→    try {
+   271→      await pulse.track(
+   272→        () => updateClientMutation.mutateAsync({
+   273→          id: client.id,
+   274→          data: { status: nextStatus as any },
+   275→        }),
+   276→        {
+   277→          pending: `Switching standing to ${nextStatus}…`,
+   278→          success: `Account standing switched to ${nextStatus}`,
+   279→          scope: 'clients',
+   280→        },
+   281→      );
+   282→      setStatus(nextStatus);
+   283→      setActionNotice(`Account standing switched to ${nextStatus}.`);
+   284→      onUpdated();
+   285→      setTimeout(() => setActionNotice(null), 4000);
+   286→    } catch (err: any) {
+   287→      setActionError(err?.response?.data?.message || `Failed to switch status to ${nextStatus}.`);
+   288→      setTimeout(() => setActionError(null), 4000);
+   289→    } finally {
+   290→      setIsActionRunning(false);
+   291→    }
+   292→  };
+   293→
+   294→  const handleReveal = async (secretId: string) => {
+   295→    if (revealedSecrets[secretId]) {
+   296→      setRevealedSecrets(prev => {
+   297→        const next = { ...prev };
+   298→        delete next[secretId];
+   299→        return next;
+   300→      });
+   301→      return;
+   302→    }
+   303→    setRevealingId(secretId);
+   304→    setRevealError(null);
+   305→    try {
+   306→      const res = await revealMutation.mutateAsync(secretId);
+   307→      const plaintext = (res as any)?.value || (res as any)?.data?.value || '';
+   308→      setRevealedSecrets(prev => ({ ...prev, [secretId]: plaintext }));
+   309→
+   310→      setTimeout(() => {
+   311→        setRevealedSecrets(prev => {
+   312→          const next = { ...prev };
+   313→          delete next[secretId];
+   314→          return next;
+   315→        });
+   316→      }, 45000);
+   317→    } catch (err: any) {
+   318→      setRevealError(err?.response?.data?.message || err?.message || 'Failed to decrypt credential.');
+   319→    } finally {
+   320→      setRevealingId(null);
+   321→    }
+   322→  };
+   323→
+   324→  const handleCopy = (idKey: string, val: string) => {
+   325→    navigator.clipboard.writeText(val);
+   326→    setCopiedId(idKey);
+   327→    setTimeout(() => setCopiedId(null), 2000);
+   328→  };
+   329→
+   330→  return (
+   331→    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+   332→      <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 overflow-hidden">
+   333→        {/* Modal Header */}
+   334→        <div className="flex items-center justify-between p-6 pb-4 border-b border-slate-100">
+   335→          <div>
+   336→            <div className="flex items-center gap-2">
+   337→              <h3 className="font-extrabold text-slate-900 text-lg">{businessName || client.name}</h3>
+   338→              <span
+   339→                className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+   340→                  status === 'ACTIVE'
+   341→                    ? 'bg-emerald-100 text-emerald-800'
+   342→                    : status === 'SUSPENDED'
+   343→                    ? 'bg-rose-100 text-rose-800'
+   344→                    : status === 'TRIAL'
+   345→                    ? 'bg-amber-100 text-amber-800'
+   346→                    : 'bg-slate-100 text-slate-700'
+   347→                }`}
+   348→              >
+   349→                {status}
+   350→              </span>
+   351→            </div>
+   352→            <p className="text-xs text-slate-400 mt-0.5 font-mono">Client ID: {client.id}</p>
+   353→          </div>
+   354→          <button
+   355→            onClick={onClose}
+   356→            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+   357→          >
+   358→            <X className="w-5 h-5" />
+   359→          </button>
+   360→        </div>
+   361→
+   362→        {/* Tab Selector */}
+   363→        <div className="flex items-center gap-3 border-b border-slate-200 px-6 pt-2 bg-slate-50/50">
+   364→          <button
+   365→            onClick={() => setActiveTab('overview')}
+   366→            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-all ${
+   367→              activeTab === 'overview'
+   368→                ? 'border-[#2563EB] text-[#2563EB]'
+   369→                : 'border-transparent text-slate-500 hover:text-slate-800'
+   370→            }`}
+   371→          >
+   372→            Account Overview
+   373→          </button>
+   374→          <button
+   375→            onClick={() => setActiveTab('edit')}
+   376→            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 ${
+   377→              activeTab === 'edit'
+   378→                ? 'border-blue-600 text-blue-700'
+   379→                : 'border-transparent text-slate-500 hover:text-slate-800'
+   380→            }`}
+   381→          >
+   382→            <Pencil className="w-3.5 h-3.5" />
+   383→            <span>Edit Information &amp; Plan</span>
+   384→          </button>
+   385→          <button
+   386→            onClick={() => setActiveTab('vault')}
+   387→            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 ${
+   388→              activeTab === 'vault'
+   389→                ? 'border-purple-600 text-purple-700'
+   390→                : 'border-transparent text-slate-500 hover:text-slate-800'
+   391→            }`}
+   392→          >
+   393→            <KeyRound className="w-3.5 h-3.5" />
+   394→            <span>Encrypted Vault</span>
+   395→            {secrets.length > 0 && (
+   396→              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800">
+   397→                {secrets.length}
+   398→              </span>
+   399→            )}
+   400→          </button>
+   401→        </div>
+   402→
+   403→        {/* Modal Body */}
+   404→        <div className="p-6 overflow-y-auto custom-scrollbar flex-1 space-y-4">
+   405→          {/* Global Action Alerts */}
+   406→          {actionNotice && (
+   407→            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 text-xs flex items-center gap-2">
+   408→              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+   409→              <span>{actionNotice}</span>
+   410→            </div>
+   411→          )}
+   412→          {actionError && (
+   413→            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2">
+   414→              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+   415→              <span>{actionError}</span>
+   416→            </div>
+   417→          )}
+   418→
+   419→          {/* TAB 1: OVERVIEW */}
+   420→          {activeTab === 'overview' && (
+   421→            <div className="space-y-4 text-xs">
+   422→              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+   423→                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+   424→                  <div className="text-slate-400 font-medium">Domain</div>
+   425→                  <div className="text-slate-900 font-mono font-bold mt-1 text-sm truncate">{client.domain}</div>
+   426→                </div>
+   427→                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+   428→                  <div className="text-slate-400 font-medium">Plan Tier</div>
+   429→                  <div className="text-slate-900 font-bold mt-1 text-sm">{planTier}</div>
+   430→                </div>
+   431→                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+   432→                  <div className="text-slate-400 font-medium">Lifecycle Status</div>
+   433→                  <div className="text-slate-900 font-bold mt-1 text-sm">{status}</div>
+   434→                </div>
+   435→                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+   436→                  <div className="text-slate-400 font-medium">Monthly MRR</div>
+   437→                  <div className="text-slate-900 font-bold mt-1 text-sm">${client.mrr}</div>
+   438→                </div>
+   439→              </div>
+   440→
+   441→              {/* Identity & Legal Details */}
+   442→              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
+   443→                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60">
+   444→                  <span className="text-slate-400 font-semibold uppercase text-[10px] tracking-wider">
+   445→                    Contact &amp; Tax Profile
+   446→                  </span>
+   447→                  <button
+   448→                    type="button"
+   449→                    onClick={() => setActiveTab('edit')}
+   450→                    className="text-blue-600 hover:text-blue-700 font-bold text-xs flex items-center gap-1"
+   451→                  >
+   452→                    <Pencil className="w-3 h-3" />
+   453→                    <span>Edit Profile</span>
+   454→                  </button>
+   455→                </div>
+   456→                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+   457→                  <div>
+   458→                    <span className="text-slate-400">Primary Contact:</span>
+   459→                    <div className="text-slate-900 font-bold text-sm mt-0.5">{contactName}</div>
+   460→                  </div>
+   461→                  <div>
+   462→                    <span className="text-slate-400">Account Email:</span>
+   463→                    <div className="text-slate-900 font-mono font-medium text-xs mt-0.5">{email}</div>
+   464→                  </div>
+   465→                  <div>
+   466→                    <span className="text-slate-400">Phone:</span>
+   467→                    <div className="text-slate-800 font-mono text-xs mt-0.5">{phone || '—'}</div>
+   468→                  </div>
+   469→                  <div>
+   470→                    <span className="text-slate-400">Country / Market:</span>
+   471→                    <div className="text-slate-800 font-semibold text-xs mt-0.5">{country || 'KE'}</div>
+   472→                  </div>
+   473→                  <div>
+   474→                    <span className="text-slate-400">Tax PIN / VAT:</span>
+   475→                    <div className="text-slate-800 font-mono text-xs mt-0.5">{taxPin || '—'}</div>
+   476→                  </div>
+   477→                  <div>
+   478→                    <span className="text-slate-400">Next Billing Renewal:</span>
+   479→                    <div className="text-slate-800 font-semibold text-xs mt-0.5">{client.renewal}</div>
+   480→                  </div>
+   481→                </div>
+   482→                {address && (
+   483→                  <div className="pt-1 text-[11px] text-slate-500">
+   484→                    <span className="text-slate-400">Billing Address: </span>
+   485→                    {address}
+   486→                  </div>
+   487→                )}
+   488→              </div>
+   489→
+   490→              {/* Superadmin Quick Action Suite */}
+   491→              <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-3">
+   492→                <div className="flex items-center justify-between">
+   493→                  <span className="text-slate-300 font-bold text-xs uppercase tracking-wider">
+   494→                    Superadmin Actions Deck
+   495→                  </span>
+   496→                  <span className="text-[10px] text-slate-400">Append-Only Audit Log Enforced</span>
+   497→                </div>
+   498→                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+   499→                  <button
+   500→                    type="button"
+   501→                    disabled={isActionRunning}
+   502→                    onClick={handleResendInvite}
+   503→                    className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+   504→                  >
+   505→                    <Mail className="w-3.5 h-3.5 text-blue-400" />
+   506→                    <span>Resend Claim Link</span>
+   507→                  </button>
+   508→
+   509→                  <button
+   510→                    type="button"
+   511→                    disabled={isActionRunning}
+   512→                    onClick={handleSyncOnboarding}
+   513→                    className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+   514→                  >
+   515→                    <RefreshCw className="w-3.5 h-3.5 text-teal-400" />
+   516→                    <span>Sync &amp; Repair Workspace</span>
+   517→                  </button>
+   518→
+   519→                  <button
+   520→                    type="button"
+   521→                    disabled={isActionRunning}
+   522→                    onClick={handleToggleStatus}
+   523→                    className={`p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
+   524→                      status === 'ACTIVE'
+   525→                        ? 'bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60'
+   526→                        : 'bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-800/60'
+   527→                    }`}
+   528→                  >
+   529→                    <ShieldAlert className="w-3.5 h-3.5" />
+   530→                    <span>{status === 'ACTIVE' ? 'Suspend Account' : 'Restore to Active'}</span>
+   531→                  </button>
+   532→                </div>
+   533→              </div>
+   534→            </div>
+   535→          )}
+   536→
+   537→          {/* TAB 2: EDIT CLIENT & PLAN */}
+   538→          {activeTab === 'edit' && (
+   539→            <form onSubmit={handleSaveEdit} className="space-y-4 text-xs">
+   540→              {editSuccess && (
+   541→                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 text-xs flex items-center gap-2">
+   542→                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+   543→                  <span>{editSuccess}</span>
+   544→                </div>
+   545→              )}
+   546→              {editError && (
+   547→                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2">
+   548→                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+   549→                  <span>{editError}</span>
+   550→                </div>
+   551→              )}
+   552→
+   553→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   554→                <div>
+   555→                  <label className="block text-slate-700 font-bold mb-1">Company / Organization *</label>
+   556→                  <input
+   557→                    type="text"
+   558→                    required
+   559→                    value={businessName}
+   560→                    onChange={(e) => setBusinessName(e.target.value)}
+   561→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   562→                  />
+   563→                </div>
+   564→                <div>
+   565→                  <label className="block text-slate-700 font-bold mb-1">Primary Contact Person *</label>
+   566→                  <input
+   567→                    type="text"
+   568→                    required
+   569→                    value={contactName}
+   570→                    onChange={(e) => setContactName(e.target.value)}
+   571→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   572→                  />
+   573→                </div>
+   574→              </div>
+   575→
+   576→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   577→                <div>
+   578→                  <div className="flex items-center justify-between mb-1">
+   579→                    <label className="block text-slate-700 font-bold">Account &amp; Login Email *</label>
+   580→                    <span className="text-[10px] text-blue-600 font-medium">SSOT Auth Synced</span>
+   581→                  </div>
+   582→                  <input
+   583→                    type="email"
+   584→                    required
+   585→                    value={email}
+   586→                    onChange={(e) => setEmail(e.target.value)}
+   587→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   588→                  />
+   589→                  <p className="text-[10px] text-slate-400 mt-1">
+   590→                    Changing this updates both the Client profile and User credentials atomically.
+   591→                  </p>
+   592→                </div>
+   593→                <div>
+   594→                  <label className="block text-slate-700 font-bold mb-1">Phone Number</label>
+   595→                  <input
+   596→                    type="tel"
+   597→                    value={phone}
+   598→                    onChange={(e) => setPhone(e.target.value)}
+   599→                    placeholder="+254 700 000 000"
+   600→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   601→                  />
+   602→                </div>
+   603→              </div>
+   604→
+   605→              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+   606→                <div>
+   607→                  <label className="block text-slate-700 font-bold mb-1">Country Market</label>
+   608→                  <select
+   609→                    value={country}
+   610→                    onChange={(e) => setCountry(e.target.value)}
+   611→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   612→                  >
+   613→                    <option value="KE">Kenya (KE - KES)</option>
+   614→                    <option value="US">United States (US - USD)</option>
+   615→                    <option value="GB">United Kingdom (GB - GBP)</option>
+   616→                    <option value="AE">United Arab Emirates (AE - AED)</option>
+   617→                    <option value="TZ">Tanzania (TZ - TZS)</option>
+   618→                    <option value="UG">Uganda (UG - UGX)</option>
+   619→                  </select>
+   620→                </div>
+   621→                <div>
+   622→                  <label className="block text-slate-700 font-bold mb-1">Tax PIN / VAT</label>
+   623→                  <input
+   624→                    type="text"
+   625→                    value={taxPin}
+   626→                    onChange={(e) => setTaxPin(e.target.value)}
+   627→                    placeholder="P051234567Z"
+   628→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono uppercase focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   629→                  />
+   630→                </div>
+   631→                <div>
+   632→                  <label className="block text-slate-700 font-bold mb-1">Plan Tier</label>
+   633→                  <select
+   634→                    value={planTier}
+   635→                    onChange={(e) => setPlanTier(e.target.value)}
+   636→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   637→                  >
+   638→                    <option value="STARTER">Starter Tier</option>
+   639→                    <option value="GROWTH">Growth Tier</option>
+   640→                    <option value="BUSINESS">Business Tier</option>
+   641→                    <option value="ENTERPRISE">Enterprise Tier</option>
+   642→                  </select>
+   643→                </div>
+   644→              </div>
+   645→
+   646→              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+   647→                <div className="sm:col-span-2">
+   648→                  <label className="block text-slate-700 font-bold mb-1">Physical / Billing Address</label>
+   649→                  <input
+   650→                    type="text"
+   651→                    value={address}
+   652→                    onChange={(e) => setAddress(e.target.value)}
+   653→                    placeholder="Westlands, Nairobi, Kenya"
+   654→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   655→                  />
+   656→                </div>
+   657→                <div>
+   658→                  <label className="block text-slate-700 font-bold mb-1">Lifecycle Status</label>
+   659→                  <select
+   660→                    value={status}
+   661→                    onChange={(e) => setStatus(e.target.value)}
+   662→                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   663→                  >
+   664→                    <option value="ACTIVE">ACTIVE (Operational)</option>
+   665→                    <option value="SUSPENDED">SUSPENDED (Locked Out)</option>
+   666→                    <option value="TRIAL">TRIAL (Unclaimed)</option>
+   667→                    <option value="CANCELLED">CANCELLED (Terminated)</option>
+   668→                  </select>
+   669→                </div>
+   670→              </div>
+   671→
+   672→              <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+   673→                <button
+   674→                  type="button"
+   675→                  onClick={() => setActiveTab('overview')}
+   676→                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+   677→                >
+   678→                  Cancel
+   679→                </button>
+   680→                <button
+   681→                  type="submit"
+   682→                  disabled={isSubmitting}
+   683→                  className="px-5 py-2 rounded-xl text-xs font-bold bg-[#2563EB] hover:bg-blue-700 text-white shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50"
+   684→                >
+   685→                  {isSubmitting ? (
+   686→                    <>
+   687→                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+   688→                      <span>Saving Changes…</span>
+   689→                    </>
+   690→                  ) : (
+   691→                    <>
+   692→                      <Check className="w-3.5 h-3.5" />
+   693→                      <span>Save Client Changes</span>
+   694→                    </>
+   695→                  )}
+   696→                </button>
+   697→              </div>
+   698→            </form>
+   699→          )}
+   700→
+   701→          {/* TAB 3: ENCRYPTED CREDENTIAL VAULT */}
+   702→          {activeTab === 'vault' && (
+   703→            <div className="space-y-4 text-xs">
+   704→              <div className="p-3.5 bg-purple-50/80 border border-purple-200/80 rounded-2xl text-purple-950 text-xs flex items-start gap-2.5">
+   705→                <ShieldCheck className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+   706→                <div>
+   707→                  <span className="font-bold">Zero-Knowledge Encrypted Vault:</span>
+   708→                  <p className="mt-0.5 text-purple-800 text-[11px] leading-relaxed">
+   709→                    Credentials deposited by this client (domain registrar logins, Cloudflare DNS tokens, M-Pesa Daraja keys) are encrypted at rest with AES-256-GCM. Revealing any credential is authenticated and permanently recorded to the staff AuditLog.
+   710→                  </p>
+   711→                </div>
+   712→              </div>
+   713→
+   714→              {revealError && (
+   715→                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2">
+   716→                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+   717→                  <span>{revealError}</span>
+   718→                </div>
+   719→              )}
+   720→
+   721→              {vaultQuery.isLoading ? (
+   722→                <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
+   723→                  <Loader2 className="w-6 h-6 animate-spin text-purple-600" />
+   724→                  <span className="text-xs">Loading encrypted vault items…</span>
+   725→                </div>
+   726→              ) : secrets.length === 0 ? (
+   727→                <div className="py-10 px-4 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+   728→                  <div className="w-12 h-12 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center mx-auto mb-2.5">
+   729→                    <KeyRound className="w-6 h-6" />
+   730→                  </div>
+   731→                  <h4 className="font-bold text-xs text-slate-800">No Credentials in Vault Yet</h4>
+   732→                  <p className="text-[11px] text-slate-400 mt-1 max-w-sm mx-auto leading-relaxed">
+   733→                    When {client.name} deposits registrar logins, Cloudflare tokens, or API credentials in their client portal (/portal/vault), they will appear here.
+   734→                  </p>
+   735→                </div>
+   736→              ) : (
+   737→                <div className="space-y-3">
+   738→                  {secrets.map((secret) => {
+   739→                    const cat = getCategoryMeta(secret.category);
+   740→                    const Icon = cat.icon;
+   741→                    const isRevealed = Boolean(revealedSecrets[secret.id]);
+   742→                    const plaintext = revealedSecrets[secret.id] || '';
+   743→                    const isRevealing = revealingId === secret.id;
+   744→
+   745→                    return (
+   746→                      <div
+   747→                        key={secret.id}
+   748→                        className="p-4 rounded-2xl border border-slate-200/80 bg-white shadow-2xs space-y-3"
+   749→                      >
+   750→                        <div className="flex items-start justify-between gap-2">
+   751→                          <div className="space-y-1">
+   752→                            <div className="flex items-center gap-2">
+   753→                              <span
+   754→                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border ${cat.badge}`}
+   755→                              >
+   756→                                <Icon className="w-3 h-3" />
+   757→                                <span>{cat.label}</span>
+   758→                              </span>
+   759→                              <span className="text-[10px] text-slate-400">
+   760→                                Added {formatDate(secret.createdAt)}
+   761→                              </span>
+   762→                            </div>
+   763→                            <h4 className="font-bold text-sm text-slate-900">{secret.label}</h4>
+   764→                          </div>
+   765→
+   766→                          <button
+   767→                            type="button"
+   768→                            onClick={() => handleReveal(secret.id)}
+   769→                            disabled={isRevealing}
+   770→                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs shrink-0 ${
+   771→                              isRevealed
+   772→                                ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+   773→                                : 'bg-purple-600 hover:bg-purple-700 text-white'
+   774→                            }`}
+   775→                          >
+   776→                            {isRevealing ? (
+   777→                              <>
+   778→                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+   779→                                <span>Decrypting…</span>
+   780→                              </>
+   781→                            ) : isRevealed ? (
+   782→                              <>
+   783→                                <EyeOff className="w-3.5 h-3.5" />
+   784→                                <span>Hide Secret</span>
+   785→                              </>
+   786→                            ) : (
+   787→                              <>
+   788→                                <Eye className="w-3.5 h-3.5" />
+   789→                                <span>Reveal (AES-256)</span>
+   790→                              </>
+   791→                            )}
+   792→                          </button>
+   793→                        </div>
+   794→
+   795→                        {(secret.username || secret.serviceUrl) && (
+   796→                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
+   797→                            {secret.username && (
+   798→                              <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+   799→                                <span className="text-slate-400">Username / Email:</span>
+   800→                                <div className="flex items-center gap-1.5 font-mono font-medium text-slate-800">
+   801→                                  <span>{secret.username}</span>
+   802→                                  <button
+   803→                                    type="button"
+   804→                                    onClick={() => handleCopy(`user-${secret.id}`, secret.username!)}
+   805→                                    className="text-slate-400 hover:text-slate-700"
+   806→                                    title="Copy username"
+   807→                                  >
+   808→                                    {copiedId === `user-${secret.id}` ? (
+   809→                                      <Check className="w-3 h-3 text-emerald-600" />
+   810→                                    ) : (
+   811→                                      <Copy className="w-3 h-3" />
+   812→                                    )}
+   813→                                  </button>
+   814→                                </div>
+   815→                              </div>
+   816→                            )}
+   817→                            {secret.serviceUrl && (
+   818→                              <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+   819→                                <span className="text-slate-400">Portal / Host:</span>
+   820→                                <a
+   821→                                  href={secret.serviceUrl.startsWith('http') ? secret.serviceUrl : `https://${secret.serviceUrl}`}
+   822→                                  target="_blank"
+   823→                                  rel="noopener noreferrer"
+   824→                                  className="text-blue-600 hover:underline flex items-center gap-1 font-medium truncate max-w-[160px]"
+   825→                                >
+   826→                                  <span className="truncate">{secret.serviceUrl.replace(/^https?:\/\//, '')}</span>
+   827→                                  <ExternalLink className="w-3 h-3 shrink-0" />
+   828→                                </a>
+   829→                              </div>
+   830→                            )}
+   831→                          </div>
+   832→                        )}
+   833→
+   834→                        <div className="p-3 rounded-xl bg-slate-900 text-slate-100 flex items-center justify-between font-mono text-xs">
+   835→                          <div className="truncate mr-2">
+   836→                            {isRevealed ? (
+   837→                              <span className="text-emerald-400 select-all font-semibold">{plaintext}</span>
+   838→                            ) : (
+   839→                              <span className="text-slate-500 tracking-widest">{secret.maskedHint || '••••••••••••••••'}</span>
+   840→                            )}
+   841→                          </div>
+   842→                          {isRevealed && (
+   843→                            <button
+   844→                              type="button"
+   845→                              onClick={() => handleCopy(secret.id, plaintext)}
+   846→                              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[11px] font-sans font-bold flex items-center gap-1 shrink-0 transition-colors"
+   847→                            >
+   848→                              {copiedId === secret.id ? (
+   849→                                <>
+   850→                                  <Check className="w-3 h-3 text-emerald-400" />
+   851→                                  <span>Copied</span>
+   852→                                </>
+   853→                              ) : (
+   854→                                <>
+   855→                                  <Copy className="w-3 h-3" />
+   856→                                  <span>Copy</span>
+   857→                                </>
+   858→                              )}
+   859→                            </button>
+   860→                          )}
+   861→                        </div>
+   862→
+   863→                        {secret.notes && (
+   864→                          <p className="text-[11px] text-slate-500 italic bg-slate-50 p-2 rounded-xl border border-slate-100">
+   865→                            &quot;{secret.notes}&quot;
+   866→                          </p>
+   867→                        )}
+   868→                      </div>
+   869→                    );
+   870→                  })}
+   871→                </div>
+   872→              )}
+   873→            </div>
+   874→          )}
+   875→        </div>
+   876→
+   877→        {/* Modal Footer */}
+   878→        <div className="flex items-center justify-between p-4 px-6 border-t border-slate-100 bg-slate-50/50">
+   879→          <button
+   880→            onClick={onClose}
+   881→            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60 rounded-xl transition-colors"
+   882→          >
+   883→            Close
+   884→          </button>
+   885→          <Link
+   886→            href={`/admin/troubleshooting?impersonate=${client.id}`}
+   887→            className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-1.5 shadow-sm"
+   888→          >
+   889→            <UserCheck className="w-3.5 h-3.5 text-blue-400" />
+   890→            <span>Launch Client Sandbox →</span>
+   891→          </Link>
+   892→        </div>
+   893→      </div>
+   894→    </div>
+   895→  );
+   896→}
+   897→
+   898→export default function AdminClientsPage() {
+   899→  const [search, setSearch] = useState('');
+   900→  const [statusFilter, setStatusFilter] = useState('ALL');
+   901→  const [selectedClient, setSelectedClient] = useState<ClientRow | null>(null);
+   902→  const [modalTab, setModalTab] = useState<'overview' | 'edit' | 'vault'>('overview');
+   903→  const [showAddModal, setShowAddModal] = useState(false);
+   904→
+   905→  const clientsQuery = useAdminClients();
+   906→  const hostingQuery = useAdminHosting();
+   907→
+   908→  const domainByClient: Record<string, string> = {};
+   909→  (hostingQuery.data?.items ?? []).forEach(h => {
+   910→    if (h.clientId && !domainByClient[h.clientId]) domainByClient[h.clientId] = h.domain;
+   911→  });
+   912→
+   913→  const rawClients = clientsQuery.data?.items ?? [];
+   914→
+   915→  const clients = rawClients.map(c => {
+   916→    const hasActiveSub = (c.subscriptions?.length ?? 0) > 0;
+   917→    const price = Number(c.plan?.priceMonthly ?? 0);
+   918→    return {
+   919→      id: c.id,
+   920→      name: c.businessName,
+   921→      contact: c.contactName || '',
+   922→      email: c.email || '',
+   923→      phone: c.phone || '',
+   924→      address: c.address || '',
+   925→      country: c.country || 'KE',
+   926→      taxPin: c.taxPin || '',
+   927→      domain: domainByClient[c.id] ?? '—',
+   928→      plan: c.plan?.name ?? 'Standard',
+   929→      tier: c.plan?.tier ?? 'GROWTH',
+   930→      status: c.status,
+   931→      tickets: c._count?.tickets ?? 0,
+   932→      mrr: hasActiveSub ? price : 0,
+   933→      renewal: c.subscriptions?.[0]?.renewalDate ? formatDate(c.subscriptions[0].renewalDate) : '—',
+   934→    };
+   935→  });
+   936→
+   937→  const filteredClients = clients.filter(c => {
+   938→    const matchesSearch =
+   939→      c.name.toLowerCase().includes(search.toLowerCase()) ||
+   940→      c.domain.toLowerCase().includes(search.toLowerCase()) ||
+   941→      c.email.toLowerCase().includes(search.toLowerCase());
+   942→    const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
+   943→    return matchesSearch && matchesStatus;
+   944→  });
+   945→
+   946→  return (
+   947→    <div className="space-y-6">
+   948→      {/* ── Header Controls ─────────────────────────────────────────────────── */}
+   949→      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+   950→        <div>
+   951→          <h2 className="text-xl font-bold text-slate-900">Clients &amp; Organizations</h2>
+   952→          <p className="text-xs text-slate-500 mt-0.5">
+   953→            Manage client identity, tax profiles, plan tiers, and encrypted credentials
+   954→          </p>
+   955→        </div>
+   956→        <button
+   957→          onClick={() => setShowAddModal(true)}
+   958→          className="btn-primary flex items-center gap-1.5 text-xs font-bold self-start sm:self-auto px-4 py-2"
+   959→        >
+   960→          <Plus className="w-4 h-4" />
+   961→          <span>Provision New Client</span>
+   962→        </button>
+   963→      </div>
+   964→
+   965→      {/* ── Filter Bar ──────────────────────────────────────────────────────── */}
+   966→      <div className="flex flex-col sm:flex-row items-center gap-3">
+   967→        <div className="relative flex-1 w-full">
+   968→          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+   969→          <input
+   970→            type="text"
+   971→            value={search}
+   972→            onChange={(e) => setSearch(e.target.value)}
+   973→            placeholder="Search organizations, domains, or billing emails…"
+   974→            className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:ring-2 focus:ring-[#2563EB] focus:outline-none"
+   975→          />
+   976→        </div>
+   977→
+   978→        <div className="flex items-center gap-2 self-start sm:self-auto">
+   979→          {['ALL', 'ACTIVE', 'TRIAL', 'SUSPENDED'].map((st) => (
+   980→            <button
+   981→              key={st}
+   982→              onClick={() => setStatusFilter(st)}
+   983→              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+   984→                statusFilter === st
+   985→                  ? 'bg-slate-900 text-white shadow-xs'
+   986→                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+   987→              }`}
+   988→            >
+   989→              {st}
+   990→            </button>
+   991→          ))}
+   992→        </div>
+   993→      </div>
+   994→
+   995→      {/* ── Client Roster Table ─────────────────────────────────────────────── */}
+   996→      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+   997→        {clientsQuery.isLoading ? (
+   998→          <SectionLoading label="Loading client roster…" />
+   999→        ) : clientsQuery.isError ? (
+  1000→          <QueryError message={clientsQuery.error?.message} onRetry={() => clientsQuery.refetch()} />
+  1001→        ) : filteredClients.length === 0 ? (
+  1002→          <EmptyState
+  1003→            title="No matching clients found"
+  1004→            hint="Try adjusting your search terms or status filters above."
+  1005→          />
+  1006→        ) : (
+  1007→          <div className="overflow-x-auto">
+  1008→            <table className="w-full text-left text-xs">
+  1009→              <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-400 uppercase font-semibold text-[10px] tracking-wider">
+  1010→                <tr>
+  1011→                  <th className="py-3 px-4">Organization / Contact</th>
+  1012→                  <th className="py-3 px-4">Primary Domain</th>
+  1013→                  <th className="py-3 px-4">Plan Tier</th>
+  1014→                  <th className="py-3 px-4 text-center">Status</th>
+  1015→                  <th className="py-3 px-4 text-center">Tickets</th>
+  1016→                  <th className="py-3 px-4">MRR</th>
+  1017→                  <th className="py-3 px-4">Renewal</th>
+  1018→                  <th className="py-3 px-4 text-right">Actions</th>
+  1019→                </tr>
+  1020→              </thead>
+  1021→              <tbody className="divide-y divide-slate-100">
+  1022→                {filteredClients.map((c) => (
+  1023→                  <tr key={c.id} className="hover:bg-slate-50/60 transition-colors">
+  1024→                    <td className="py-3 px-4">
+  1025→                      <div className="font-bold text-slate-900">{c.name}</div>
+  1026→                      <div className="text-[11px] text-slate-400">{c.contact} · {c.email}</div>
+  1027→                    </td>
+  1028→                    <td className="py-3 px-4 font-mono font-medium text-slate-700">
+  1029→                      {c.domain}
+  1030→                    </td>
+  1031→                    <td className="py-3 px-4">
+  1032→                      <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-blue-50 text-blue-700 border border-blue-200">
+  1033→                        {c.tier}
+  1034→                      </span>
+  1035→                    </td>
+  1036→                    <td className="py-3 px-4 text-center">
+  1037→                      <span
+  1038→                        className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+  1039→                          c.status === 'ACTIVE'
+  1040→                            ? 'bg-emerald-100 text-emerald-800'
+  1041→                            : c.status === 'TRIAL'
+  1042→                            ? 'bg-amber-100 text-amber-800'
+  1043→                            : 'bg-rose-100 text-rose-800'
+  1044→                        }`}
+  1045→                      >
+  1046→                        {c.status}
+  1047→                      </span>
+  1048→                    </td>
+  1049→                    <td className="py-3 px-4 text-center">
+  1050→                      {c.tickets > 0 ? (
+  1051→                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
+  1052→                          {c.tickets}
+  1053→                        </span>
+  1054→                      ) : (
+  1055→                        <span className="text-slate-300">—</span>
+  1056→                      )}
+  1057→                    </td>
+  1058→                    <td className="py-3 px-4 font-semibold text-slate-900">
+  1059→                      {c.mrr > 0 ? `$${c.mrr}` : <span className="text-slate-300 font-normal">—</span>}
+  1060→                    </td>
+  1061→                    <td className="py-3 px-4 text-slate-500">{c.renewal}</td>
+  1062→                    <td className="py-3 px-4 text-right">
+  1063→                      <div className="flex items-center justify-end gap-1.5">
+  1064→                        <button
+  1065→                          type="button"
+  1066→                          onClick={() => {
+  1067→                            setSelectedClient(c);
+  1068→                            setModalTab('edit');
+  1069→                          }}
+  1070→                          className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-1 shadow-2xs"
+  1071→                        >
+  1072→                          <Pencil className="w-3 h-3 text-slate-500" />
+  1073→                          <span>Edit</span>
+  1074→                        </button>
+  1075→                        <button
+  1076→                          type="button"
+  1077→                          onClick={() => {
+  1078→                            setSelectedClient(c);
+  1079→                            setModalTab('overview');
+  1080→                          }}
+  1081→                          className="px-2.5 py-1 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-2xs"
+  1082→                        >
+  1083→                          Details
+  1084→                        </button>
+  1085→                      </div>
+  1086→                    </td>
+  1087→                  </tr>
+  1088→                ))}
+  1089→              </tbody>
+  1090→            </table>
+  1091→          </div>
+  1092→        )}
+  1093→      </div>
+  1094→
+  1095→      {/* ── Client Detail Modal (Overview, Edit Form & Encrypted Credential Vault) ─── */}
+  1096→      {selectedClient && (
+  1097→        <ClientDetailModal
+  1098→          client={selectedClient}
+  1099→          initialTab={modalTab}
+  1100→          onClose={() => setSelectedClient(null)}
+  1101→          onUpdated={() => {
+  1102→            clientsQuery.refetch();
+  1103→          }}
+  1104→        />
+  1105→      )}
+  1106→
+  1107→      {/* ── Synced Manual Client Account Provisioning Modal ─────────────────── */}
+  1108→      <ManualClientCreateModal
+  1109→        isOpen={showAddModal}
+  1110→        onClose={() => setShowAddModal(false)}
+  1111→        onSuccess={() => {
+  1112→          clientsQuery.refetch();
+  1113→        }}
+  1114→      />
+  1115→    </div>
+  1116→  );
+  1117→}
+  1118→

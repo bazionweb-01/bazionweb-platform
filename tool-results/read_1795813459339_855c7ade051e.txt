@@ -1,0 +1,742 @@
+     1→'use client';
+     2→
+     3→import React from 'react';
+     4→import Link from 'next/link';
+     5→import {
+     6→  Layers,
+     7→  Ticket,
+     8→  CheckCircle2,
+     9→  Clock,
+    10→  Plus,
+    11→  Sparkles,
+    12→  ChevronRight,
+    13→  Globe,
+    14→  CreditCard,
+    15→  FolderKanban,
+    16→  Activity,
+    17→  Gauge,
+    18→  ShieldCheck,
+    19→  KeyRound,
+    20→  UserCog,
+    21→  ArrowUpRight,
+    22→  Loader2,
+    23→  AlertTriangle,
+    24→} from 'lucide-react';
+    25→import {
+    26→  useClientProfile,
+    27→  useClientTickets,
+    28→  useClientHosting,
+    29→  useClientProjects,
+    30→  useClientInvoices,
+    31→  useClientReports,
+    32→} from '@/hooks/usePortalData';
+    33→import { formatDate, formatMoney, titleCase } from '@/lib/format';
+    34→import { cn } from '@/lib/utils';
+    35→import ClientOnboardingChecklist from '@/components/portal/ClientOnboardingChecklist';
+    36→
+    37→export default function PortalDashboardPage() {
+    38→  const { data: liveClient, isLoading: clientLoading, isError: clientError } = useClientProfile();
+    39→  const { data: liveTickets = [], isLoading: ticketsLoading, isError: ticketsError } = useClientTickets();
+    40→  const { data: hostingAccounts = [], isLoading: hostingLoading, isError: hostingError } = useClientHosting();
+    41→  const { data: projects = [], isLoading: projectsLoading } = useClientProjects();
+    42→  const { data: invoices = [], isLoading: invoicesLoading, isError: invoicesError } = useClientInvoices();
+    43→  const { data: reports = [], isLoading: reportsLoading } = useClientReports();
+    44→
+    45→  const contactName = liveClient?.contactName || liveClient?.businessName || 'there';
+    46→  const activeSubscription = liveClient?.subscriptions?.[0];
+    47→  const latestProjection = liveClient?.platformProvisioningProjections?.[0];
+    48→  const effectiveSubStatus =
+    49→    activeSubscription?.status ?? latestProjection?.subscriptionStatus ?? liveClient?.status;
+    50→  const graceDate = activeSubscription?.gracePeriodEnd ?? latestProjection?.graceEndsAt ?? null;
+    51→  const isSuspended =
+    52→    effectiveSubStatus === 'SUSPENDED' || latestProjection?.status === 'SUSPENDED';
+    53→  const isGracePeriod = !isSuspended && effectiveSubStatus === 'PAST_DUE';
+    54→  const activeProject = projects[0];
+    55→  const isCustomBuildClient = !activeSubscription && Boolean(activeProject);
+    56→
+    57→  const planHeadline = activeSubscription?.plan?.name
+    58→    ?? (isCustomBuildClient ? 'Custom Build' : liveClient?.plan?.name)
+    59→    ?? (clientLoading ? 'Loading…' : 'Workspace');
+    60→
+    61→  const openTickets = liveTickets.filter(
+    62→    t => t.status === 'OPEN' || t.status === 'IN_PROGRESS' || t.status === 'PENDING_CLIENT',
+    63→  );
+    64→  const awaitingClientReply = openTickets.filter(t => t.status === 'PENDING_CLIENT').length;
+    65→
+    66→  const pendingInvoices = invoices.filter(
+    67→    i => i.status === 'SENT' || i.status === 'PENDING' || i.status === 'OVERDUE',
+    68→  );
+    69→  const latestReport = reports[0];
+    70→  const recentTickets = liveTickets.slice(0, 3);
+    71→  const nextDueInvoice = pendingInvoices
+    72→    .slice()
+    73→    .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())[0];
+    74→
+    75→  const slaWindowLabel = (() => {
+    76→    const p1 = activeSubscription?.plan?.p1ResponseMinutes;
+    77→    if (typeof p1 === 'number' && p1 > 0) {
+    78→      return p1 < 60 ? `${p1}-min P1 response SLA` : `${Math.round(p1 / 60)}-hour P1 response SLA`;
+    79→    }
+    80→    if (activeProject) return 'Active Build Delivery Desk';
+    81→    return 'Standard Engineering Triage';
+    82→  })();
+    83→
+    84→  return (
+    85→    <div className="space-y-8 max-w-7xl mx-auto">
+    86→      {/* ── Hero Banner ───────────────────────────────────────────────────── */}
+    87→      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A] p-6 sm:p-8 text-white shadow-xl">
+    88→        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+    89→          <div>
+    90→            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-emerald-400 text-xs font-bold tracking-wider uppercase mb-3">
+    91→              <Sparkles className="w-3.5 h-3.5" />
+    92→              {liveClient?.businessName ? `${liveClient.businessName} Workspace` : 'Client Workspace'}
+    93→            </span>
+    94→            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+    95→              Welcome back, {contactName}
+    96→            </h2>
+    97→            <p className="text-slate-300 text-sm mt-1 max-w-xl leading-relaxed">
+    98→              {activeProject
+    99→                ? `Active project "${activeProject.name}" is currently ${activeProject.completionPct ?? 0}% complete. Review sprint milestones, share credentials via your Encrypted Vault, and track billing statements from one hub.`
+   100→                : `Your ${planHeadline} client portal is active. Track delivery progress, open support requests, manage sovereign DNS assets, and settle invoices directly from your workspace.`}
+   101→            </p>
+   102→          </div>
+   103→
+   104→          <div className="flex flex-col sm:flex-row gap-3">
+   105→            <Link
+   106→              href="/portal/milestones"
+   107→              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-blue-600/30 transition-colors whitespace-nowrap"
+   108→            >
+   109→              <FolderKanban className="w-4 h-4" />
+   110→              View Delivery Roadmap
+   111→            </Link>
+   112→            <Link
+   113→              href="/portal/support"
+   114→              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/20 text-white text-xs font-bold hover:bg-white/10 transition-colors whitespace-nowrap"
+   115→            >
+   116→              <Plus className="w-4 h-4" />
+   117→              New Support Request
+   118→            </Link>
+   119→          </div>
+   120→        </div>
+   121→
+   122→        <div className="absolute -right-10 -bottom-10 w-72 h-72 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
+   123→      </div>
+   124→
+   125→      {/* ── Subscription Grace / Suspension Notice ────────────────────────── */}
+   126→      {!clientLoading && (isGracePeriod || isSuspended) && (
+   127→        <div
+   128→          className={cn(
+   129→            'rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs',
+   130→            isSuspended
+   131→              ? 'bg-rose-50 border-rose-200 text-rose-950'
+   132→              : 'bg-amber-50 border-amber-200 text-amber-950',
+   133→          )}
+   134→        >
+   135→          <div className="flex items-start gap-3.5">
+   136→            <div
+   137→              className={cn(
+   138→                'p-2.5 rounded-xl shrink-0',
+   139→                isSuspended ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700',
+   140→              )}
+   141→            >
+   142→              <AlertTriangle className="w-5 h-5" />
+   143→            </div>
+   144→            <div>
+   145→              <h3 className="text-sm font-bold">
+   146→                {isSuspended
+   147→                  ? 'Subscription Temporarily Suspended — Data Safely Preserved'
+   148→                  : 'Billing Grace Period Active'}
+   149→              </h3>
+   150→              <p className="text-xs mt-1 leading-relaxed opacity-90 max-w-2xl">
+   151→                {latestProjection?.customerStatusMessage
+   152→                  ? latestProjection.customerStatusMessage
+   153→                  : isSuspended
+   154→                    ? 'Your workspace is temporarily paused due to an unsettled renewal invoice. All tenant data and configurations remain preserved and will be restored automatically once your invoice is settled.'
+   155→                    : graceDate
+   156→                      ? `An invoice is past due. Your service remains online during your grace period until ${formatDate(graceDate)}. Please complete payment to avoid temporary interruption.`
+   157→                      : 'An invoice is past due. Your service remains active during the grace window—please settle your balance to prevent interruption.'}
+   158→              </p>
+   159→            </div>
+   160→          </div>
+   161→          <Link
+   162→            href="/portal/invoices"
+   163→            className={cn(
+   164→              'inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors shrink-0',
+   165→              isSuspended
+   166→                ? 'bg-rose-700 hover:bg-rose-800 text-white'
+   167→                : 'bg-amber-700 hover:bg-amber-800 text-white',
+   168→            )}
+   169→          >
+   170→            <CreditCard className="w-4 h-4" />
+   171→            Review &amp; Pay Invoice
+   172→          </Link>
+   173→        </div>
+   174→      )}
+   175→
+   176→      {/* ── Guided Onboarding Checklist (hidden once onboardedAt is set) ──── */}
+   177→      {!clientLoading && !liveClient?.onboardedAt && (
+   178→        <ClientOnboardingChecklist
+   179→          client={liveClient}
+   180→          hasAssets={hostingAccounts.length > 0}
+   181→          hasProjects={projects.length > 0}
+   182→        />
+   183→      )}
+   184→
+   185→      {/* ── Overview Metrics ──────────────────────────────────────────────── */}
+   186→      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+   187→        <Link
+   188→          href="/portal/packages?tab=care"
+   189→          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:border-indigo-300 transition-colors block"
+   190→        >
+   191→          <div className="flex items-center justify-between mb-2">
+   192→            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Service Standing</span>
+   193→            <span
+   194→              className={cn(
+   195→                'text-[11px] font-bold px-2 py-0.5 rounded-full',
+   196→                clientError
+   197→                  ? 'bg-slate-100 text-slate-600'
+   198→                  : isSuspended
+   199→                    ? 'bg-rose-50 text-rose-700'
+   200→                    : isGracePeriod
+   201→                      ? 'bg-amber-50 text-amber-700'
+   202→                      : activeSubscription?.status === 'ACTIVE' || liveClient?.status === 'ACTIVE'
+   203→                        ? 'bg-emerald-50 text-emerald-700'
+   204→                        : 'bg-amber-50 text-amber-700',
+   205→              )}
+   206→            >
+   207→              {clientError
+   208→                ? 'Unavailable'
+   209→                : effectiveSubStatus ?? (clientLoading ? 'Loading…' : 'Active')}
+   210→            </span>
+   211→          </div>
+   212→          <div className="text-2xl font-black text-[#0F172A] tracking-tight truncate">{planHeadline}</div>
+   213→          <div className="text-xs text-slate-500 mt-1">
+   214→            {activeSubscription?.billingCycle
+   215→              ? `${titleCase(activeSubscription.billingCycle)} Care Retainer · Manage →`
+   216→              : isCustomBuildClient
+   217→                ? 'Scoped Project Delivery · Add Care →'
+   218→                : clientLoading
+   219→                  ? 'Checking standing…'
+   220→                  : 'Browse Plans & Upgrades →'}
+   221→          </div>
+   222→        </Link>
+   223→
+   224→        <Link
+   225→          href="/portal/support"
+   226→          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:border-blue-300 transition-colors block"
+   227→        >
+   228→          <div className="flex items-center justify-between mb-2">
+   229→            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Support Requests</span>
+   230→            <span
+   231→              className={cn(
+   232→                'text-[11px] font-bold px-2 py-0.5 rounded-full',
+   233→                awaitingClientReply > 0
+   234→                  ? 'bg-amber-50 text-amber-700'
+   235→                  : openTickets.length > 0
+   236→                    ? 'bg-blue-50 text-blue-700'
+   237→                    : 'bg-emerald-50 text-emerald-700',
+   238→              )}
+   239→            >
+   240→              {ticketsLoading
+   241→                ? 'Checking…'
+   242→                : awaitingClientReply > 0
+   243→                  ? 'Needs Reply'
+   244→                  : openTickets.length > 0
+   245→                    ? 'In Triage'
+   246→                    : 'All Clear'}
+   247→            </span>
+   248→          </div>
+   249→          <div className="text-2xl font-black text-[#0F172A] tracking-tight">
+   250→            {ticketsLoading
+   251→              ? 'Loading…'
+   252→              : ticketsError
+   253→                ? 'Unavailable'
+   254→                : openTickets.length > 0
+   255→                  ? `${openTickets.length} Open`
+   256→                  : '0 Active'}
+   257→          </div>
+   258→          <div className="text-xs text-slate-500 mt-1">
+   259→            {ticketsLoading
+   260→              ? 'Loading requests…'
+   261→              : ticketsError
+   262→                ? 'Request status unavailable'
+   263→                : awaitingClientReply > 0
+   264→                  ? `${awaitingClientReply} awaiting your feedback`
+   265→                  : openTickets.length > 0
+   266→                    ? 'Assigned to engineering desk'
+   267→                    : 'Zero open incidents'}
+   268→          </div>
+   269→        </Link>
+   270→
+   271→        <Link
+   272→          href="/portal/assets"
+   273→          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:border-teal-300 transition-colors block"
+   274→        >
+   275→          <div className="flex items-center justify-between mb-2">
+   276→            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Cloud Hosting</span>
+   277→            <span
+   278→              className={cn(
+   279→                'text-[11px] font-bold px-2 py-0.5 rounded-full',
+   280→                hostingAccounts[0]?.status === 'ACTIVE'
+   281→                  ? 'bg-emerald-50 text-emerald-700'
+   282→                  : hostingAccounts.length > 0
+   283→                    ? 'bg-blue-50 text-blue-700'
+   284→                    : 'bg-slate-100 text-slate-600',
+   285→              )}
+   286→            >
+   287→              {hostingLoading
+   288→                ? 'Checking…'
+   289→                : hostingError
+   290→                  ? 'Unavailable'
+   291→                  : hostingAccounts[0]?.status
+   292→                    ? titleCase(hostingAccounts[0].status)
+   293→                    : activeProject
+   294→                      ? 'Pre-Launch'
+   295→                      : 'Not linked'}
+   296→            </span>
+   297→          </div>
+   298→          <div className="text-2xl font-black text-[#0F172A] tracking-tight truncate">
+   299→            {hostingAccounts[0]?.domain ??
+   300→              (hostingLoading ? 'Loading…' : activeProject ? 'Staging Build' : 'No host linked')}
+   301→          </div>
+   302→          <div className="text-xs text-slate-500 mt-1">
+   303→            {hostingLoading
+   304→              ? 'Checking linked domains…'
+   305→              : hostingError
+   306→                ? 'Hosting status unavailable'
+   307→                : hostingAccounts.length > 0
+   308→                  ? `${hostingAccounts.length} sovereign domain(s)`
+   309→                  : activeProject
+   310→                    ? 'Domain cutover at Milestone 5'
+   311→                    : 'Provisioned upon site launch'}
+   312→          </div>
+   313→        </Link>
+   314→
+   315→        <Link
+   316→          href="/portal/invoices"
+   317→          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:border-amber-300 transition-colors block"
+   318→        >
+   319→          <div className="flex items-center justify-between mb-2">
+   320→            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Invoices</span>
+   321→            <span
+   322→              className={cn(
+   323→                'text-[11px] font-bold px-2 py-0.5 rounded-full',
+   324→                pendingInvoices.length > 0
+   325→                  ? 'bg-amber-50 text-amber-700'
+   326→                  : 'bg-emerald-50 text-emerald-700',
+   327→              )}
+   328→            >
+   329→              {invoicesLoading
+   330→                ? 'Checking…'
+   331→                : invoicesError
+   332→                  ? 'Unavailable'
+   333→                  : pendingInvoices.length > 0
+   334→                    ? 'Action Due'
+   335→                    : invoices.length > 0
+   336→                      ? 'Settled'
+   337→                      : 'No invoices'}
+   338→            </span>
+   339→          </div>
+   340→          <div className="text-2xl font-black text-[#0F172A] tracking-tight">
+   341→            {invoicesLoading
+   342→              ? 'Loading…'
+   343→              : invoicesError
+   344→                ? 'Unavailable'
+   345→                : pendingInvoices.length > 0
+   346→                  ? `${pendingInvoices.length} Awaiting`
+   347→                  : invoices.length > 0
+   348→                    ? 'Up to Date'
+   349→                    : 'No invoices yet'}
+   350→          </div>
+   351→          <div className="text-xs text-slate-500 mt-1">
+   352→            {invoicesLoading
+   353→              ? 'Checking billing history…'
+   354→              : invoicesError
+   355→                ? 'Billing history unavailable'
+   356→                : `${invoices.filter(i => i.status === 'PAID').length} paid · ${invoices.length} total statement(s)`}
+   357→          </div>
+   358→        </Link>
+   359→      </div>
+   360→
+   361→      {/* ── Operations Grid ────────────────────────────────────────────────── */}
+   362→      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+   363→        {/* Project Delivery Status */}
+   364→        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-slate-200 shadow-xs">
+   365→          <div className="flex items-center justify-between mb-5">
+   366→            <div>
+   367→              <h3 className="font-bold text-[#0F172A] text-base">Project Delivery Roadmap</h3>
+   368→              <p className="text-xs text-slate-400">
+   369→                {activeProject ? activeProject.name : 'Engineering sprints & scoped milestones'}
+   370→              </p>
+   371→            </div>
+   372→            {activeProject && (
+   373→              <span className="text-sm font-extrabold text-[#2563EB]">
+   374→                {activeProject.completionPct ?? 0}% Complete
+   375→              </span>
+   376→            )}
+   377→          </div>
+   378→
+   379→          {projectsLoading ? (
+   380→            <div className="py-12 flex flex-col items-center gap-2 text-slate-400 text-xs">
+   381→              <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
+   382→              <span>Loading your delivery roadmap…</span>
+   383→            </div>
+   384→          ) : activeProject ? (
+   385→            <div className="space-y-4">
+   386→              <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+   387→                <div
+   388→                  className="h-full bg-gradient-to-r from-[#2563EB] to-[#14B8A6] rounded-full transition-all"
+   389→                  style={{ width: `${Math.max(0, Math.min(100, activeProject.completionPct ?? 0))}%` }}
+   390→                />
+   391→              </div>
+   392→
+   393→              {activeProject.tasks && activeProject.tasks.length > 0 ? (
+   394→                <div className="space-y-2.5 pt-2">
+   395→                  {activeProject.tasks.slice(0, 5).map(task => (
+   396→                    <div
+   397→                      key={task.id}
+   398→                      className="flex items-center justify-between p-3 rounded-xl bg-slate-50 text-xs gap-3"
+   399→                    >
+   400→                      <div className="flex items-center gap-2.5 font-medium text-slate-700 min-w-0">
+   401→                        <CheckCircle2
+   402→                          className={cn(
+   403→                            'w-4 h-4 shrink-0',
+   404→                            task.status === 'DONE'
+   405→                              ? 'text-emerald-500'
+   406→                              : task.status === 'IN_PROGRESS'
+   407→                                ? 'text-blue-500'
+   408→                                : 'text-slate-300',
+   409→                          )}
+   410→                        />
+   411→                        <span className="truncate">{task.title}</span>
+   412→                      </div>
+   413→                      <span
+   414→                        className={cn(
+   415→                          'px-2 py-0.5 rounded-md border text-[10px] font-semibold shrink-0',
+   416→                          task.status === 'DONE'
+   417→                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+   418→                            : task.status === 'IN_PROGRESS'
+   419→                              ? 'bg-blue-50 border-blue-200 text-blue-700'
+   420→                              : 'bg-white border-slate-200 text-slate-500',
+   421→                        )}
+   422→                      >
+   423→                        {titleCase(task.status)}
+   424→                      </span>
+   425→                    </div>
+   426→                  ))}
+   427→                </div>
+   428→              ) : (
+   429→                <p className="text-xs text-slate-400 py-4">
+   430→                  Sprint deliverables for this project are currently being sequenced with your lead engineer.
+   431→                </p>
+   432→              )}
+   433→
+   434→              <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">
+   435→                <span className="text-xs text-slate-400">
+   436→                  {activeProject.dueDate
+   437→                    ? `Target Launch: ${formatDate(activeProject.dueDate)}`
+   438→                    : 'Continuous Delivery'}
+   439→                </span>
+   440→                <Link
+   441→                  href="/portal/milestones"
+   442→                  className="text-xs font-bold text-[#2563EB] hover:underline inline-flex items-center gap-1"
+   443→                >
+   444→                  View Full Roadmap <ChevronRight className="w-3.5 h-3.5" />
+   445→                </Link>
+   446→              </div>
+   447→            </div>
+   448→          ) : (
+   449→            <div className="py-8 text-center">
+   450→              <FolderKanban className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+   451→              <div className="text-sm font-bold text-slate-700">No active project underway</div>
+   452→              <p className="text-xs text-slate-400 max-w-md mx-auto mt-1 leading-relaxed">
+   453→                Project delivery roadmaps appear here once your custom build or migration sprint is scoped by our systems engineers.
+   454→              </p>
+   455→              <div className="flex flex-wrap items-center justify-center gap-2.5 mt-4">
+   456→                <Link
+   457→                  href="/portal/packages?tab=builds"
+   458→                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-colors"
+   459→                >
+   460→                  <Sparkles className="w-3.5 h-3.5" />
+   461→                  Browse Build Packages
+   462→                </Link>
+   463→                <Link
+   464→                  href="/portal/support"
+   465→                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors"
+   466→                >
+   467→                  <Plus className="w-3.5 h-3.5" />
+   468→                  Start a New Request
+   469→                </Link>
+   470→              </div>
+   471→            </div>
+   472→          )}
+   473→        </div>
+   474→
+   475→        {/* Engineering Desk */}
+   476→        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs flex flex-col justify-between">
+   477→          <div>
+   478→            <h3 className="font-bold text-[#0F172A] text-base mb-1">Dedicated Engineering Desk</h3>
+   479→            <p className="text-xs text-slate-400 mb-4">Direct access to BazionWeb systems engineers</p>
+   480→
+   481→            <div className="space-y-3 mb-6">
+   482→              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+   483→                <div className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider mb-1">
+   484→                  Response Coverage
+   485→                </div>
+   486→                <div className="text-sm font-bold text-[#0F172A] flex items-center gap-2">
+   487→                  <Clock className="w-4 h-4 text-[#2563EB]" />
+   488→                  <span>{clientLoading ? 'Checking your terms…' : slaWindowLabel}</span>
+   489→                </div>
+   490→              </div>
+   491→
+   492→              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+   493→                <div className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider mb-1">
+   494→                  Credential Handoff
+   495→                </div>
+   496→                <div className="text-sm font-bold text-[#0F172A]">AES-256-GCM Vault Active</div>
+   497→                <div className="text-xs text-slate-400 mt-0.5">
+   498→                  Share domain registrar, Daraja, or API keys securely via your{' '}
+   499→                  <Link href="/portal/vault" className="text-[#2563EB] font-semibold hover:underline">
+   500→                    Encrypted Vault
+   501→                  </Link>
+   502→                  .
+   503→                </div>
+   504→              </div>
+   505→
+   506→              {openTickets.length > 0 && (
+   507→                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+   508→                  <div className="text-[11px] text-amber-600 font-semibold uppercase tracking-wider mb-1">
+   509→                    Open Requests
+   510→                  </div>
+   511→                  <div className="text-sm font-bold text-amber-900">
+   512→                    {openTickets.length} request(s) active in support thread
+   513→                  </div>
+   514→                </div>
+   515→              )}
+   516→
+   517→              {activeSubscription?.renewalDate && (
+   518→                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+   519→                  <div className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider mb-1">
+   520→                    Next Care Renewal
+   521→                  </div>
+   522→                  <div className="text-sm font-bold text-[#0F172A]">
+   523→                    {formatDate(activeSubscription.renewalDate)}
+   524→                  </div>
+   525→                </div>
+   526→              )}
+   527→            </div>
+   528→          </div>
+   529→
+   530→          <Link
+   531→            href="/portal/support"
+   532→            className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-colors"
+   533→          >
+   534→            <Plus className="w-3.5 h-3.5" />
+   535→            Submit Engineering Request
+   536→          </Link>
+   537→        </div>
+   538→      </div>
+   539→
+   540→      {/* ── Service Health & Recent Activity ───────────────────────────────── */}
+   541→      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+   542→        {/* Monthly Service Report */}
+   543→        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-slate-200 shadow-xs">
+   544→          <div className="flex items-center justify-between mb-5">
+   545→            <div>
+   546→              <h3 className="font-bold text-[#0F172A] text-base flex items-center gap-2">
+   547→                <Activity className="w-4 h-4 text-[#14B8A6]" />
+   548→                Service Health &amp; Reliability
+   549→              </h3>
+   550→              <p className="text-xs text-slate-400 mt-0.5">
+   551→                {latestReport ? `Managed care report — ${latestReport.period}` : 'Managed cloud hosting & backup telemetry'}
+   552→              </p>
+   553→            </div>
+   554→            {latestReport && (
+   555→              <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
+   556→                {latestReport.uptimePercent >= 99.9 ? 'All systems nominal' : `${latestReport.uptimePercent}% uptime`}
+   557→              </span>
+   558→            )}
+   559→          </div>
+   560→
+   561→          {reportsLoading ? (
+   562→            <div className="py-10 flex flex-col items-center gap-2 text-slate-400 text-xs">
+   563→              <Loader2 className="w-5 h-5 animate-spin text-[#14B8A6]" />
+   564→              <span>Loading telemetry…</span>
+   565→            </div>
+   566→          ) : latestReport ? (
+   567→            <>
+   568→              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+   569→                {[
+   570→                  { label: 'Uptime', value: `${latestReport.uptimePercent}%`, icon: Gauge, tone: 'text-emerald-600 bg-emerald-50' },
+   571→                  { label: 'Lighthouse', value: latestReport.lighthouseScore != null ? `${latestReport.lighthouseScore}` : '—', icon: Sparkles, tone: 'text-blue-600 bg-blue-50' },
+   572→                  { label: 'Incidents', value: `${latestReport.incidentCount}`, icon: ShieldCheck, tone: latestReport.incidentCount > 0 ? 'text-amber-600 bg-amber-50' : 'text-emerald-600 bg-emerald-50' },
+   573→                  { label: 'Avg Load', value: latestReport.avgLoadTimeMs != null ? `${(latestReport.avgLoadTimeMs / 1000).toFixed(1)}s` : '—', icon: Clock, tone: 'text-teal-600 bg-teal-50' },
+   574→                ].map(stat => (
+   575→                  <div key={stat.label} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+   576→                    <div className={cn('w-7 h-7 rounded-lg flex items-center justify-center mb-2', stat.tone)}>
+   577→                      <stat.icon className="w-3.5 h-3.5" />
+   578→                    </div>
+   579→                    <div className="text-lg font-black text-[#0F172A] tracking-tight">{stat.value}</div>
+   580→                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{stat.label}</div>
+   581→                  </div>
+   582→                ))}
+   583→              </div>
+   584→
+   585→              <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-2 gap-3 text-xs">
+   586→                <div className="flex items-center justify-between">
+   587→                  <span className="text-slate-400">Backups completed</span>
+   588→                  <span className="font-bold text-[#0F172A]">
+   589→                    {latestReport.backupsCompleted}
+   590→                    {latestReport.backupsFailed > 0 && (
+   591→                      <span className="text-amber-600"> · {latestReport.backupsFailed} failed</span>
+   592→                    )}
+   593→                  </span>
+   594→                </div>
+   595→                <div className="flex items-center justify-between">
+   596→                  <span className="text-slate-400">Security scans clean</span>
+   597→                  <span className="font-bold text-[#0F172A]">{latestReport.securityScansClean}</span>
+   598→                </div>
+   599→                <div className="flex items-center justify-between">
+   600→                  <span className="text-slate-400">Tickets resolved</span>
+   601→                  <span className="font-bold text-[#0F172A]">
+   602→                    {latestReport.ticketsResolved}/{latestReport.ticketsOpened}
+   603→                  </span>
+   604→                </div>
+   605→                <div className="flex items-center justify-between">
+   606→                  <span className="text-slate-400">Downtime</span>
+   607→                  <span className="font-bold text-[#0F172A]">{latestReport.totalDowntimeMinutes} min</span>
+   608→                </div>
+   609→              </div>
+   610→            </>
+   611→          ) : (
+   612→            <div className="py-8 text-center">
+   613→              <Activity className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+   614→              <div className="text-sm font-bold text-slate-700">
+   615→                {activeProject ? 'Production telemetry starts at launch cutover' : 'No service report yet'}
+   616→              </div>
+   617→              <p className="text-xs text-slate-400 max-w-md mx-auto mt-1 leading-relaxed">
+   618→                {activeProject
+   619→                  ? 'Once your production domain goes live, automated uptime checks, S3 backup verification, and security scan reports populate here every month.'
+   620→                  : 'Your monthly managed-care report — uptime, backups, and security scans — appears here once your production domain is linked.'}
+   621→              </p>
+   622→            </div>
+   623→          )}
+   624→        </div>
+   625→
+   626→        {/* Recent Support Activity */}
+   627→        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs flex flex-col">
+   628→          <div className="flex items-center justify-between mb-4">
+   629→            <h3 className="font-bold text-[#0F172A] text-base">Recent Requests</h3>
+   630→            <Link
+   631→              href="/portal/support"
+   632→              className="text-xs font-bold text-[#2563EB] hover:underline inline-flex items-center gap-1"
+   633→            >
+   634→              All tickets <ChevronRight className="w-3 h-3" />
+   635→            </Link>
+   636→          </div>
+   637→
+   638→          {ticketsLoading ? (
+   639→            <div className="flex-1 flex items-center justify-center text-xs text-slate-400 py-8">
+   640→              Loading requests…
+   641→            </div>
+   642→          ) : ticketsError ? (
+   643→            <div className="flex-1 flex items-center justify-center text-xs text-slate-400 py-8">
+   644→              Request history unavailable
+   645→            </div>
+   646→          ) : recentTickets.length === 0 ? (
+   647→            <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
+   648→              <Ticket className="w-9 h-9 text-slate-200 mx-auto mb-2" />
+   649→              <p className="text-xs font-semibold text-slate-500">No support requests yet</p>
+   650→              <p className="text-[11px] text-slate-400 mt-0.5">Your direct engineering thread starts here.</p>
+   651→            </div>
+   652→          ) : (
+   653→            <div className="space-y-2.5 flex-1">
+   654→              {recentTickets.map(t => (
+   655→                <Link
+   656→                  key={t.id}
+   657→                  href={`/portal/support?ticket=${t.id}`}
+   658→                  className="block p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-100 transition-colors"
+   659→                >
+   660→                  <div className="flex items-center justify-between gap-2">
+   661→                    <span className="text-xs font-bold text-[#0F172A] truncate">{t.subject}</span>
+   662→                    <span
+   663→                      className={cn(
+   664→                        'text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 uppercase tracking-wide',
+   665→                        t.status === 'RESOLVED' || t.status === 'CLOSED'
+   666→                          ? 'bg-emerald-100 text-emerald-700'
+   667→                          : t.status === 'IN_PROGRESS'
+   668→                            ? 'bg-blue-100 text-blue-700'
+   669→                            : 'bg-amber-100 text-amber-700',
+   670→                      )}
+   671→                    >
+   672→                      {t.status.replace('_', ' ')}
+   673→                    </span>
+   674→                  </div>
+   675→                  <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-400">
+   676→                    <span className="font-mono">{t.priority}</span>
+   677→                    <span>·</span>
+   678→                    <span>{formatDate(t.createdAt)}</span>
+   679→                    {typeof t._count?.comments === 'number' && t._count.comments > 0 && (
+   680→                      <>
+   681→                        <span>·</span>
+   682→                        <span>
+   683→                          {t._count.comments} message{t._count.comments === 1 ? '' : 's'}
+   684→                        </span>
+   685→                      </>
+   686→                    )}
+   687→                  </div>
+   688→                </Link>
+   689→              ))}
+   690→            </div>
+   691→          )}
+   692→
+   693→          {nextDueInvoice && (
+   694→            <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+   695→              <div className="min-w-0">
+   696→                <div className="text-[10px] font-bold text-amber-600 uppercase tracking-wider">
+   697→                  Statement Awaiting Settlement
+   698→                </div>
+   699→                <div className="text-xs font-bold text-amber-900 mt-0.5 truncate">
+   700→                  {formatMoney(nextDueInvoice.amount, nextDueInvoice.currency)} · Due {formatDate(nextDueInvoice.dueDate)}
+   701→                </div>
+   702→              </div>
+   703→              <Link
+   704→                href="/portal/invoices"
+   705→                className="text-[11px] font-bold text-amber-700 hover:underline inline-flex items-center gap-0.5 shrink-0"
+   706→              >
+   707→                Pay <ArrowUpRight className="w-3 h-3" />
+   708→              </Link>
+   709→            </div>
+   710→          )}
+   711→        </div>
+   712→      </div>
+   713→
+   714→      {/* ── Quick Links ────────────────────────────────────────────────────── */}
+   715→      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+   716→        {[
+   717→          { href: '/portal/milestones', label: 'Delivery Roadmap', icon: Layers, color: 'text-blue-600', bg: 'bg-blue-50' },
+   718→          { href: '/portal/packages', label: 'Packages & Care', icon: Sparkles, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+   719→          { href: '/portal/support', label: 'Support & Tickets', icon: Ticket, color: 'text-amber-600', bg: 'bg-amber-50' },
+   720→          { href: '/portal/assets', label: 'DNS & Assets', icon: Globe, color: 'text-teal-600', bg: 'bg-teal-50' },
+   721→          { href: '/portal/invoices', label: 'Billing & Invoices', icon: CreditCard, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+   722→          { href: '/portal/vault', label: 'Credential Vault', icon: KeyRound, color: 'text-purple-600', bg: 'bg-purple-50' },
+   723→          { href: '/portal/account', label: 'Account & Profile', icon: UserCog, color: 'text-slate-600', bg: 'bg-slate-100' },
+   724→        ].map(item => (
+   725→          <Link
+   726→            key={item.href}
+   727→            href={item.href}
+   728→            className="bg-white rounded-2xl border border-slate-200 p-4 hover:border-[#2563EB]/40 hover:shadow-md transition-all group flex flex-col items-center gap-2 text-center"
+   729→          >
+   730→            <div className={cn('w-8 h-8 rounded-xl flex items-center justify-center', item.bg)}>
+   731→              <item.icon className={cn('w-4 h-4', item.color)} />
+   732→            </div>
+   733→            <span className="text-xs font-semibold text-slate-700 group-hover:text-[#2563EB] transition-colors">
+   734→              {item.label}
+   735→            </span>
+   736→          </Link>
+   737→        ))}
+   738→      </div>
+   739→    </div>
+   740→  );
+   741→}
+   742→

@@ -1,0 +1,1007 @@
+     1→     1→// BazionWeb — Authoritative Prisma Schema v2.0
+     2→     2→// Aligned with: BazionWeb Harmonized MPD v2.0, Section 6 (DB Schema)
+     3→     3→// Rules: UUID PKs, created_at/updated_at on all tables, soft deletes only, all FKs indexed
+     4→     4→
+     5→     5→generator client {
+     6→     6→  provider      = "prisma-client-js"
+     7→     7→  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+     8→     8→}
+     9→     9→
+    10→    10→datasource db {
+    11→    11→  provider  = "postgresql"
+    12→    12→  url       = env("DATABASE_URL")
+    13→    13→  // Direct (non-pooled) connection for `prisma migrate` / `prisma validate`.
+    14→    14→  // Production (Neon): Neon's direct string (pooling disabled), since
+    15→    15→  // DATABASE_URL is the pooled ("-pooler") string. Local Docker Postgres:
+    16→    16→  // set to the SAME value as DATABASE_URL. Runtime queries always
+    17→    17→  // use `url`, so the app boots fine even if this is only needed for migrate.
+    18→    18→  directUrl = env("DATABASE_URL_UNPOOLED")
+    19→    19→}
+    20→    20→
+    21→    21→// ─── Enums ────────────────────────────────────────────────────────────────────
+    22→    22→
+    23→    23→enum UserRole {
+    24→    24→  SUPER_ADMIN
+    25→    25→  ADMIN
+    26→    26→  SUPPORT
+    27→    27→  CLIENT
+    28→    28→}
+    29→    29→
+    30→    30→enum ClientStatus {
+    31→    31→  ACTIVE
+    32→    32→  SUSPENDED
+    33→    33→  CANCELLED
+    34→    34→  TRIAL
+    35→    35→}
+    36→    36→
+    37→    37→enum PlanTier {
+    38→    38→  STARTER
+    39→    39→  GROWTH
+    40→    40→  BUSINESS
+    41→    41→  ENTERPRISE
+    42→    42→}
+    43→    43→
+    44→    44→enum BillingCycle {
+    45→    45→  MONTHLY
+    46→    46→  QUARTERLY
+    47→    47→  SEMI_ANNUALLY
+    48→    48→  ANNUAL
+    49→    49→  BIENNIAL
+    50→    50→  TRIENNIAL
+    51→    51→}
+    52→    52→
+    53→    53→enum SubscriptionStatus {
+    54→    54→  ACTIVE
+    55→    55→  PAST_DUE
+    56→    56→  SUSPENDED
+    57→    57→  CANCELLED
+    58→    58→  TRIAL
+    59→    59→}
+    60→    60→
+    61→    61→enum PaymentProvider {
+    62→    62→  INTASEND
+    63→    63→  PAYSTACK
+    64→    64→  WISE
+    65→    65→  MANUAL_BANK_TRANSFER
+    66→    66→  DARAJA
+    67→    67→}
+    68→    68→
+    69→    69→enum PaymentMethodType {
+    70→    70→  MPESA
+    71→    71→  CARD
+    72→    72→  BANK_TRANSFER
+    73→    73→}
+    74→    74→
+    75→    75→enum PaymentStatus {
+    76→    76→  PENDING
+    77→    77→  PROCESSING
+    78→    78→  SUCCESS
+    79→    79→  FAILED
+    80→    80→  REFUNDED
+    81→    81→}
+    82→    82→
+    83→    83→enum ProjectStatus {
+    84→    84→  PLANNING
+    85→    85→  IN_PROGRESS
+    86→    86→  REVIEW
+    87→    87→  COMPLETED
+    88→    88→  ON_HOLD
+    89→    89→}
+    90→    90→
+    91→    91→enum TaskStatus {
+    92→    92→  TODO
+    93→    93→  IN_PROGRESS
+    94→    94→  DONE
+    95→    95→  BLOCKED
+    96→    96→}
+    97→    97→
+    98→    98→enum TaskPriority {
+    99→    99→  LOW
+   100→   100→  MEDIUM
+   101→   101→  HIGH
+   102→   102→  CRITICAL
+   103→   103→}
+   104→   104→
+   105→   105→enum HostingStatus {
+   106→   106→  ACTIVE
+   107→   107→  SUSPENDED
+   108→   108→  PROVISIONING
+   109→   109→  MIGRATING
+   110→   110→  DECOMMISSIONED
+   111→   111→}
+   112→   112→
+   113→   113→enum TicketPriority {
+   114→   114→  P1
+   115→   115→  P2
+   116→   116→  P3
+   117→   117→  P4
+   118→   118→}
+   119→   119→
+   120→   120→enum TicketStatus {
+   121→   121→  OPEN
+   122→   122→  IN_PROGRESS
+   123→   123→  PENDING_CLIENT
+   124→   124→  RESOLVED
+   125→   125→  CLOSED
+   126→   126→}
+   127→   127→
+   128→   128→enum TicketCategory {
+   129→   129→  HOSTING
+   130→   130→  DEVELOPMENT
+   131→   131→  MAINTENANCE
+   132→   132→  SECURITY
+   133→   133→  BILLING
+   134→   134→  PERFORMANCE
+   135→   135→  OTHER
+   136→   136→}
+   137→   137→
+   138→   138→enum InvoiceStatus {
+   139→   139→  DRAFT
+   140→   140→  SENT
+   141→   141→  PAID
+   142→   142→  OVERDUE
+   143→   143→  CANCELLED
+   144→   144→}
+   145→   145→
+   146→   146→enum BackupType {
+   147→   147→  DAILY_INCREMENTAL
+   148→   148→  WEEKLY_FULL
+   149→   149→  MONTHLY_ARCHIVE
+   150→   150→  MANUAL
+   151→   151→}
+   152→   152→
+   153→   153→enum BackupStatus {
+   154→   154→  PENDING
+   155→   155→  IN_PROGRESS
+   156→   156→  COMPLETED
+   157→   157→  FAILED
+   158→   158→  VERIFIED
+   159→   159→}
+   160→   160→
+   161→   161→enum NotificationType {
+   162→   162→  SSL_EXPIRY
+   163→   163→  BACKUP_FAILURE
+   164→   164→  DOWNTIME_ALERT
+   165→   165→  TICKET_UPDATE
+   166→   166→  INVOICE_DUE
+   167→   167→  RENEWAL_REMINDER
+   168→   168→  SECURITY_ALERT
+   169→   169→  SYSTEM
+   170→   170→}
+   171→   171→
+   172→   172→enum VaultCategory {
+   173→   173→  DOMAIN_REGISTRAR
+   174→   174→  HOSTING_SSH
+   175→   175→  API_KEY
+   176→   176→  PAYMENT_GATEWAY
+   177→   177→  DATABASE
+   178→   178→  CMS_ADMIN
+   179→   179→  OTHER
+   180→   180→}
+   181→   181→
+   182→   182→// ─── Models ───────────────────────────────────────────────────────────────────
+   183→   183→
+   184→   184→model User {
+   185→   185→  id           String    @id @default(uuid()) @db.Uuid
+   186→   186→  email        String    @unique
+   187→   187→  role         UserRole  @default(CLIENT)
+   188→   188→  keycloakId   String?   @unique @map("keycloak_id")
+   189→   189→  passwordHash String?   @map("password_hash")
+   190→   190→  firstName    String?   @map("first_name")
+   191→   191→  lastName     String?   @map("last_name")
+   192→   192→  phone        String?
+   193→   193→  avatarUrl    String?   @map("avatar_url")
+   194→   194→  mfaEnabled   Boolean   @default(false) @map("mfa_enabled")
+   195→   195→  lastLoginAt  DateTime? @map("last_login_at")
+   196→   196→  createdAt    DateTime  @default(now()) @map("created_at")
+   197→   197→  updatedAt    DateTime  @updatedAt @map("updated_at")
+   198→   198→  deletedAt    DateTime? @map("deleted_at")
+   199→   199→
+   200→   200→  // Relations
+   201→   201→  client          Client?
+   202→   202→  assignedTickets Ticket[]        @relation("AssignedTickets")
+   203→   203→  ticketComments  TicketComment[]
+   204→   204→  auditLogs       AuditLog[]
+   205→   205→  notifications   Notification[]
+   206→   206→  paymentLogs     PaymentLog[]
+   207→   207→  refreshTokens   RefreshToken[]
+   208→   208→  oidcIdentityLink OidcIdentityLink?
+   209→   209→
+   210→   210→  @@index([email])
+   211→   211→  @@index([keycloakId])
+   212→   212→  @@index([deletedAt])
+   213→   213→  @@index([role, deletedAt])
+   214→   214→  @@map("users")
+   215→   215→}
+   216→   216→
+   217→   217→// ─── Refresh tokens (local auth) ────────────────────────────────────────────
+   218→   218→// Opaque rotating refresh tokens. Only SHA-256 hashes are stored; the raw
+   219→   219→// token is shown to the client once at login/refresh time.
+   220→   220→model RefreshToken {
+   221→   221→  id        String    @id @default(uuid())
+   222→   222→  tokenHash String    @unique @map("token_hash")
+   223→   223→  userId    String    @map("user_id") @db.Uuid
+   224→   224→  expiresAt DateTime  @map("expires_at")
+   225→   225→  revokedAt DateTime? @map("revoked_at")
+   226→   226→  createdAt DateTime  @default(now()) @map("created_at")
+   227→   227→
+   228→   228→  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+   229→   229→
+   230→   230→  @@index([userId])
+   231→   231→  @@index([expiresAt])
+   232→   232→  @@map("refresh_tokens")
+   233→   233→}
+   234→   234→
+   235→   235→model Plan {
+   236→   236→  id                  String   @id @default(uuid())
+   237→   237→  name                String   @unique
+   238→   238→  tier                PlanTier
+   239→   239→  intasendPlanId      String?  @unique @map("intasend_plan_id")
+   240→   240→  priceMonthly        Decimal  @map("price_monthly") @db.Decimal(10, 2)
+   241→   241→  priceAnnual         Decimal  @map("price_annual") @db.Decimal(10, 2)
+   242→   242→  priceMonthlyKes     Decimal? @map("price_monthly_kes") @db.Decimal(12, 2)
+   243→   243→  priceAnnualKes      Decimal? @map("price_annual_kes") @db.Decimal(12, 2)
+   244→   244→  uptimeSla           String   @map("uptime_sla") // e.g. "99.95%"
+   245→   245→  p1ResponseMinutes   Int      @map("p1_response_minutes")
+   246→   246→  p2ResponseMinutes   Int      @map("p2_response_minutes")
+   247→   247→  p3ResponseMinutes   Int      @map("p3_response_minutes")
+   248→   248→  maxBackupRetention  Int      @map("max_backup_retention") // days
+   249→   249→  hasMaintenance      Boolean  @default(false) @map("has_maintenance")
+   250→   250→  hasSecurityMgmt     Boolean  @default(false) @map("has_security_mgmt")
+   251→   251→  hasPerformanceOpt   Boolean  @default(false) @map("has_performance_opt")
+   252→   252→  hasUnlimitedUpdates Boolean  @default(false) @map("has_unlimited_updates")
+   253→   253→  hasDedicatedAM      Boolean  @default(false) @map("has_dedicated_am")
+   254→   254→  hasCustomSla        Boolean  @default(false) @map("has_custom_sla")
+   255→   255→  maxServiceCredPct   Int      @default(5) @map("max_service_cred_pct")
+   256→   256→  isActive            Boolean  @default(true) @map("is_active")
+   257→   257→  createdAt           DateTime @default(now()) @map("created_at")
+   258→   258→  updatedAt           DateTime @updatedAt @map("updated_at")
+   259→   259→
+   260→   260→  clients       Client[]
+   261→   261→  subscriptions Subscription[]
+   262→   262→
+   263→   263→  @@map("plans")
+   264→   264→}
+   265→   265→
+   266→   266→model Client {
+   267→   267→  id                 String       @id @default(uuid())
+   268→   268→  userId             String       @unique @map("user_id") @db.Uuid
+   269→   269→  businessName       String       @map("business_name")
+   270→   270→  contactName        String       @map("contact_name")
+   271→   271→  email              String       @unique
+   272→   272→  phone              String?
+   273→   273→  address            String?
+   274→   274→  country            String?
+   275→   275→  taxPin             String?      @map("tax_pin")
+   276→   276→  intasendCustomerId String?      @unique @map("intasend_customer_id")
+   277→   277→  wiseProfileId      String?      @map("wise_profile_id")
+   278→   278→  planId             String       @map("plan_id")
+   279→   279→  status             ClientStatus @default(TRIAL)
+   280→   280→  onboardedAt        DateTime?    @map("onboarded_at")
+   281→   281→  createdAt          DateTime     @default(now()) @map("created_at")
+   282→   282→  updatedAt          DateTime     @updatedAt @map("updated_at")
+   283→   283→  deletedAt          DateTime?    @map("deleted_at")
+   284→   284→
+   285→   285→  user                            User                             @relation(fields: [userId], references: [id])
+   286→   286→  plan                            Plan                             @relation(fields: [planId], references: [id])
+   287→   287→  projects                        Project[]
+   288→   288→  hostingAccounts                 HostingAccount[]
+   289→   289→  subscriptions                   Subscription[]
+   290→   290→  invoices                        Invoice[]
+   291→   291→  tickets                         Ticket[]
+   292→   292→  wiseReceivingAccounts           WiseReceivingAccount[]
+   293→   293→  paymentLogs                     PaymentLog[]
+   294→   294→  vaultSecrets                    VaultSecret[]
+   295→   295→  platformOutboxEntries              PlatformProvisioningOutbox[]
+   296→   296→  platformProvisioningProjections    PlatformProvisioningProjection[]
+   297→   297→  subscriptionLifecycleOutboxEntries SubscriptionLifecycleOutbox[]
+   298→   298→  oidcIdentityLink                   OidcIdentityLink?
+   299→   299→
+   300→   300→  @@index([planId])
+   301→   301→  @@index([status])
+   302→   302→  @@index([deletedAt])
+   303→   303→  @@map("clients")
+   304→   304→}
+   305→   305→
+   306→   306→model Project {
+   307→   307→  id            String        @id @default(uuid())
+   308→   308→  clientId      String        @map("client_id")
+   309→   309→  name          String
+   310→   310→  description   String?
+   311→   311→  status        ProjectStatus @default(PLANNING)
+   312→   312→  completionPct Int           @default(0) @map("completion_pct")
+   313→   313→  startDate     DateTime?     @map("start_date")
+   314→   314→  dueDate       DateTime?     @map("due_date")
+   315→   315→  completedAt   DateTime?     @map("completed_at")
+   316→   316→  stagingUrl    String?       @map("staging_url")
+   317→   317→  productionUrl String?       @map("production_url")
+   318→   318→  createdAt     DateTime      @default(now()) @map("created_at")
+   319→   319→  updatedAt     DateTime      @updatedAt @map("updated_at")
+   320→   320→  deletedAt     DateTime?     @map("deleted_at")
+   321→   321→
+   322→   322→  client Client        @relation(fields: [clientId], references: [id])
+   323→   323→  tasks  ProjectTask[]
+   324→   324→
+   325→   325→  @@index([clientId])
+   326→   326→  @@index([status])
+   327→   327→  @@index([deletedAt])
+   328→   328→  @@map("projects")
+   329→   329→}
+   330→   330→
+   331→   331→model ProjectTask {
+   332→   332→  id          String       @id @default(uuid())
+   333→   333→  projectId   String       @map("project_id")
+   334→   334→  title       String
+   335→   335→  description String?
+   336→   336→  status      TaskStatus   @default(TODO)
+   337→   337→  priority    TaskPriority @default(MEDIUM)
+   338→   338→  assigneeId  String?      @map("assignee_id")
+   339→   339→  dueDate     DateTime?    @map("due_date")
+   340→   340→  completedAt DateTime?    @map("completed_at")
+   341→   341→  sortOrder   Int          @default(0) @map("sort_order")
+   342→   342→  createdAt   DateTime     @default(now()) @map("created_at")
+   343→   343→  updatedAt   DateTime     @updatedAt @map("updated_at")
+   344→   344→
+   345→   345→  project Project @relation(fields: [projectId], references: [id])
+   346→   346→
+   347→   347→  @@index([projectId])
+   348→   348→  @@index([assigneeId])
+   349→   349→  @@index([status])
+   350→   350→  @@map("project_tasks")
+   351→   351→}
+   352→   352→
+   353→   353→model HostingAccount {
+   354→   354→  id                 String        @id @default(uuid())
+   355→   355→  clientId           String        @map("client_id")
+   356→   356→  domain             String        @unique
+   357→   357→  server             String
+   358→   358→  plan               String
+   359→   359→  deploymentProvider String?       @map("deployment_provider")
+   360→   360→  providerWorkloadId String?       @map("provider_workload_id")
+   361→   361→  platformDeploymentId String? @unique(map: "hosting_accounts_platform_deployment_id_key") @map("platform_deployment_id")
+   362→   362→  platformDeploymentMappedAt DateTime? @map("platform_deployment_mapped_at") @db.Timestamptz(6)
+   363→   363→  platformDeploymentMappedBy String? @map("platform_deployment_mapped_by") @db.Uuid
+   364→   364→  platformDeploymentMappingEvidence String? @map("platform_deployment_mapping_evidence") @db.VarChar(300)
+   365→   365→  sslExpiry          DateTime?     @map("ssl_expiry")
+   366→   366→  sslIssuer          String?       @map("ssl_issuer")
+   367→   367→  status             HostingStatus @default(PROVISIONING)
+   368→   368→  diskUsageMb        Int?          @map("disk_usage_mb")
+   369→   369→  bandwidthGb        Decimal?      @map("bandwidth_gb") @db.Decimal(10, 2)
+   370→   370→  ipAddress          String?       @map("ip_address")
+   371→   371→  serverOs           String?       @map("server_os")
+   372→   372→  phpVersion         String?       @map("php_version")
+   373→   373→  createdAt          DateTime      @default(now()) @map("created_at")
+   374→   374→  updatedAt          DateTime      @updatedAt @map("updated_at")
+   375→   375→  deletedAt          DateTime?     @map("deleted_at")
+   376→   376→
+   377→   377→  client  Client   @relation(fields: [clientId], references: [id])
+   378→   378→  backups Backup[]
+   379→   379→  platformProjection PlatformProvisioningProjection? @relation(fields: [platformDeploymentId], references: [platformDeploymentId], onDelete: Restrict)
+   380→   380→
+   381→   381→  @@unique([deploymentProvider, providerWorkloadId], map: "hosting_accounts_provider_workload_uq")
+   382→   382→  @@index([clientId])
+   383→   383→  @@index([sslExpiry])
+   384→   384→  @@index([deletedAt])
+   385→   385→  @@index([status, deletedAt])
+   386→   386→  @@map("hosting_accounts")
+   387→   387→}
+   388→   388→
+   389→   389→model Subscription {
+   390→   390→  id                     String             @id @default(uuid())
+   391→   391→  clientId               String             @map("client_id")
+   392→   392→  planId                 String             @map("plan_id")
+   393→   393→  billingCycle           BillingCycle       @default(MONTHLY) @map("billing_cycle")
+   394→   394→  status                 SubscriptionStatus @default(ACTIVE)
+   395→   395→  provider               PaymentProvider    @default(INTASEND)
+   396→   396→  providerSubscriptionId String?            @unique @map("provider_subscription_id")
+   397→   397→  cardToken              String?            @map("card_token")
+   398→   398→  mpesaPhoneNumber       String?            @map("mpesa_phone_number")
+   399→   399→  startDate              DateTime           @map("start_date")
+   400→   400→  renewalDate            DateTime           @map("renewal_date")
+   401→   401→  currentPeriodStart     DateTime?          @map("current_period_start")
+   402→   402→  currentPeriodEnd       DateTime?          @map("current_period_end")
+   403→   403→  gracePeriodEnd         DateTime?          @map("grace_period_end")
+   404→   404→  dunningAttemptsCount   Int                @default(0) @map("dunning_attempts_count")
+   405→   405→  lastDunningAt          DateTime?          @map("last_dunning_at")
+   406→   406→  cancelledAt            DateTime?          @map("cancelled_at")
+   407→   407→  discountPct            Int                @default(0) @map("discount_pct")
+   408→   408→  notes                  String?
+   409→   409→  createdAt              DateTime           @default(now()) @map("created_at")
+   410→   410→  updatedAt              DateTime           @updatedAt @map("updated_at")
+   411→   411→
+   412→   412→  client      Client       @relation(fields: [clientId], references: [id])
+   413→   413→  plan        Plan         @relation(fields: [planId], references: [id])
+   414→   414→  invoices             Invoice[]
+   415→   415→  paymentLogs          PaymentLog[]
+   416→   416→  lifecycleOutboxEntries SubscriptionLifecycleOutbox[]
+   417→   417→
+   418→   418→  @@index([clientId])
+   419→   419→  @@index([planId])
+   420→   420→  @@index([renewalDate])
+   421→   421→  @@index([status])
+   422→   422→  @@index([clientId, status, currentPeriodEnd])
+   423→   423→  @@map("subscriptions")
+   424→   424→}
+   425→   425→
+   426→   426→model WiseReceivingAccount {
+   427→   427→  id               String   @id @default(uuid())
+   428→   428→  clientId         String   @map("client_id")
+   429→   429→  invoiceId        String   @unique @map("invoice_id")
+   430→   430→  wiseAccountId    String   @map("wise_account_id")
+   431→   431→  currency         String // USD, EUR, GBP
+   432→   432→  accountHolder    String   @map("account_holder")
+   433→   433→  accountNumber    String   @map("account_number")
+   434→   434→  routingNumber    String?  @map("routing_number") // ABA/Routing for USD
+   435→   435→  swiftBic         String?  @map("swift_bic")
+   436→   436→  iban             String? // For EUR/GBP
+   437→   437→  bankAddress      Json?    @map("bank_address")
+   438→   438→  paymentReference String   @unique @map("payment_reference")
+   439→   439→  expiresAt        DateTime @map("expires_at")
+   440→   440→  createdAt        DateTime @default(now()) @map("created_at")
+   441→   441→
+   442→   442→  client  Client  @relation(fields: [clientId], references: [id])
+   443→   443→  invoice Invoice @relation(fields: [invoiceId], references: [id])
+   444→   444→
+   445→   445→  @@index([clientId])
+   446→   446→  @@index([paymentReference])
+   447→   447→  @@map("wise_receiving_accounts")
+   448→   448→}
+   449→   449→
+   450→   450→model Invoice {
+   451→   451→  id             String        @id @default(uuid())
+   452→   452→  clientId       String        @map("client_id")
+   453→   453→  subscriptionId String?       @map("subscription_id")
+   454→   454→  invoiceNumber  String        @unique @map("invoice_number")
+   455→   455→  amount         Decimal       @db.Decimal(10, 2)
+   456→   456→  currency       String        @default("USD")
+   457→   457→  status         InvoiceStatus @default(DRAFT)
+   458→   458→  dueDate        DateTime      @map("due_date")
+   459→   459→  paidAt         DateTime?     @map("paid_at")
+   460→   460→  pdfUrl         String?       @map("pdf_url")
+   461→   461→  lineItems      Json?         @map("line_items")
+   462→   462→  notes          String?
+   463→   463→  createdAt      DateTime      @default(now()) @map("created_at")
+   464→   464→  updatedAt      DateTime      @updatedAt @map("updated_at")
+   465→   465→
+   466→   466→  client                Client                       @relation(fields: [clientId], references: [id])
+   467→   467→  subscription          Subscription?                @relation(fields: [subscriptionId], references: [id])
+   468→   468→  wiseReceivingAccount  WiseReceivingAccount?
+   469→   469→  paymentLogs           PaymentLog[]
+   470→   470→  platformOutboxEntries PlatformProvisioningOutbox[]
+   471→   471→
+   472→   472→  @@index([clientId])
+   473→   473→  @@index([subscriptionId])
+   474→   474→  @@index([status])
+   475→   475→  @@index([dueDate])
+   476→   476→  @@index([createdAt])
+   477→   477→  @@index([clientId, createdAt])
+   478→   478→  @@map("invoices")
+   479→   479→}
+   480→   480→
+   481→   481→model PaymentLog {
+   482→   482→  id             String            @id @default(uuid())
+   483→   483→  idempotencyKey String            @unique @map("idempotency_key")
+   484→   484→  provider       PaymentProvider
+   485→   485→  providerRef    String?           @map("provider_ref") // IntaSend tracking_id / Wise transfer_id
+   486→   486→  method         PaymentMethodType
+   487→   487→  amount         Decimal           @db.Decimal(12, 2)
+   488→   488→  currency       String
+   489→   489→  status         PaymentStatus     @default(PENDING)
+   490→   490→  rawPayload     Json              @map("raw_payload")
+   491→   491→  errorMessage   String?           @map("error_message")
+   492→   492→
+   493→   493→  clientId       String? @map("client_id")
+   494→   494→  subscriptionId String? @map("subscription_id")
+   495→   495→  invoiceId      String? @map("invoice_id")
+   496→   496→  userId         String? @map("user_id") @db.Uuid
+   497→   497→
+   498→   498→  createdAt DateTime @default(now()) @map("created_at")
+   499→   499→  updatedAt DateTime @updatedAt @map("updated_at")
+   500→   500→
+   501→   501→  client       Client?       @relation(fields: [clientId], references: [id])
+   502→   502→  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+   503→   503→  invoice      Invoice?      @relation(fields: [invoiceId], references: [id])
+   504→   504→  user         User?         @relation(fields: [userId], references: [id])
+   505→   505→
+   506→   506→  @@index([providerRef])
+   507→   507→  @@index([status])
+   508→   508→  @@index([clientId])
+   509→   509→  @@index([subscriptionId])
+   510→   510→  @@index([invoiceId])
+   511→   511→  @@index([userId])
+   512→   512→  @@index([createdAt])
+   513→   513→  @@index([status, createdAt])
+   514→   514→  @@map("payment_logs")
+   515→   515→}
+   516→   516→
+   517→   517→model Ticket {
+   518→   518→  id          String         @id @default(uuid())
+   519→   519→  clientId    String         @map("client_id")
+   520→   520→  subject     String
+   521→   521→  priority    TicketPriority @default(P3)
+   522→   522→  status      TicketStatus   @default(OPEN)
+   523→   523→  category    TicketCategory @default(OTHER)
+   524→   524→  assignedTo  String?        @map("assigned_to") @db.Uuid
+   525→   525→  resolvedAt  DateTime?      @map("resolved_at")
+   526→   526→  closedAt    DateTime?      @map("closed_at")
+   527→   527→  slaBreached Boolean        @default(false) @map("sla_breached")
+   528→   528→  createdAt   DateTime       @default(now()) @map("created_at")
+   529→   529→  updatedAt   DateTime       @updatedAt @map("updated_at")
+   530→   530→
+   531→   531→  client   Client          @relation(fields: [clientId], references: [id])
+   532→   532→  assignee User?           @relation("AssignedTickets", fields: [assignedTo], references: [id])
+   533→   533→  comments TicketComment[]
+   534→   534→
+   535→   535→  @@index([clientId])
+   536→   536→  @@index([assignedTo])
+   537→   537→  @@index([status])
+   538→   538→  @@index([priority])
+   539→   539→  @@index([createdAt])
+   540→   540→  @@index([clientId, createdAt])
+   541→   541→  @@map("tickets")
+   542→   542→}
+   543→   543→
+   544→   544→model TicketComment {
+   545→   545→  id         String   @id @default(uuid())
+   546→   546→  ticketId   String   @map("ticket_id")
+   547→   547→  authorId   String   @map("author_id") @db.Uuid
+   548→   548→  body       String
+   549→   549→  isInternal Boolean  @default(false) @map("is_internal")
+   550→   550→  createdAt  DateTime @default(now()) @map("created_at")
+   551→   551→  updatedAt  DateTime @updatedAt @map("updated_at")
+   552→   552→
+   553→   553→  ticket Ticket @relation(fields: [ticketId], references: [id])
+   554→   554→  author User   @relation(fields: [authorId], references: [id])
+   555→   555→
+   556→   556→  @@index([ticketId])
+   557→   557→  @@index([authorId])
+   558→   558→  @@index([ticketId, isInternal, createdAt])
+   559→   559→  @@map("ticket_comments")
+   560→   560→}
+   561→   561→
+   562→   562→model Backup {
+   563→   563→  id               String       @id @default(uuid())
+   564→   564→  hostingAccountId String       @map("hosting_account_id")
+   565→   565→  type             BackupType
+   566→   566→  status           BackupStatus @default(PENDING)
+   567→   567→  sizeMb           Decimal?     @map("size_mb") @db.Decimal(10, 2)
+   568→   568→  storagePath      String?      @map("storage_path")
+   569→   569→  storageBucket    String?      @map("storage_bucket")
+   570→   570→  checksum         String?
+   571→   571→  verifiedAt       DateTime?    @map("verified_at")
+   572→   572→  expiresAt        DateTime?    @map("expires_at")
+   573→   573→  errorMessage     String?      @map("error_message")
+   574→   574→  createdAt        DateTime     @default(now()) @map("created_at")
+   575→   575→  updatedAt        DateTime     @updatedAt @map("updated_at")
+   576→   576→
+   577→   577→  hostingAccount HostingAccount @relation(fields: [hostingAccountId], references: [id])
+   578→   578→
+   579→   579→  @@index([hostingAccountId])
+   580→   580→  @@index([status])
+   581→   581→  @@index([createdAt])
+   582→   582→  @@map("backups")
+   583→   583→}
+   584→   584→
+   585→   585→model AuditLog {
+   586→   586→  id           String   @id @default(uuid())
+   587→   587→  userId       String?  @map("user_id") @db.Uuid
+   588→   588→  action       String // e.g. "client.create", "ticket.resolve"
+   589→   589→  resourceType String   @map("resource_type")
+   590→   590→  resourceId   String?  @map("resource_id")
+   591→   591→  oldValue     Json?    @map("old_value")
+   592→   592→  newValue     Json?    @map("new_value")
+   593→   593→  ipAddress    String?  @map("ip_address")
+   594→   594→  userAgent    String?  @map("user_agent")
+   595→   595→  timestamp    DateTime @default(now())
+   596→   596→
+   597→   597→  user User? @relation(fields: [userId], references: [id])
+   598→   598→
+   599→   599→  // Append-only: NO updates or deletes permitted (enforced at application layer)
+   600→   600→  @@index([userId])
+   601→   601→  @@index([resourceType, resourceId])
+   602→   602→  @@index([timestamp])
+   603→   603→  @@map("audit_logs")
+   604→   604→}
+   605→   605→
+   606→   606→model Notification {
+   607→   607→  id        String           @id @default(uuid())
+   608→   608→  userId    String           @map("user_id") @db.Uuid
+   609→   609→  type      NotificationType
+   610→   610→  title     String
+   611→   611→  message   String
+   612→   612→  read      Boolean          @default(false)
+   613→   613→  actionUrl String?          @map("action_url")
+   614→   614→  metadata  Json?
+   615→   615→  createdAt DateTime         @default(now()) @map("created_at")
+   616→   616→
+   617→   617→  user User @relation(fields: [userId], references: [id])
+   618→   618→
+   619→   619→  @@index([userId])
+   620→   620→  @@index([userId, read])
+   621→   621→  @@index([userId, createdAt])
+   622→   622→  @@map("notifications")
+   623→   623→}
+   624→   624→
+   625→   625→model VaultSecret {
+   626→   626→  id             String        @id @default(uuid())
+   627→   627→  clientId       String        @map("client_id")
+   628→   628→  createdById    String?       @map("created_by_id")
+   629→   629→  label          String
+   630→   630→  category       VaultCategory @default(OTHER)
+   631→   631→  username       String?
+   632→   632→  serviceUrl     String?       @map("service_url")
+   633→   633→  encryptedValue String        @map("encrypted_value")
+   634→   634→  iv             String
+   635→   635→  authTag        String        @map("auth_tag")
+   636→   636→  maskedHint     String        @map("masked_hint")
+   637→   637→  notes          String?
+   638→   638→  lastRevealedAt DateTime?     @map("last_revealed_at")
+   639→   639→  createdAt      DateTime      @default(now()) @map("created_at")
+   640→   640→  updatedAt      DateTime      @updatedAt @map("updated_at")
+   641→   641→  deletedAt      DateTime?     @map("deleted_at")
+   642→   642→
+   643→   643→  client Client @relation(fields: [clientId], references: [id])
+   644→   644→
+   645→   645→  @@index([clientId])
+   646→   646→  @@index([deletedAt])
+   647→   647→  @@index([clientId, deletedAt])
+   648→   648→  @@map("vault_secrets")
+   649→   649→}
+   650→   650→
+   651→   651→// ─── Commercial Multi-Market Pricing Engine Models (SSOT) ───────────────────
+   652→   652→
+   653→   653→model Currency {
+   654→   654→  code               String   @id // 'KES', 'USD', 'EUR', 'GBP'
+   655→   655→  name               String
+   656→   656→  symbol             String
+   657→   657→  decimals           Int      @default(2)
+   658→   658→  exchangeRateToBase Decimal  @default(1.0) @map("exchange_rate_to_base") @db.Decimal(14, 6)
+   659→   659→  baseCurrency       Boolean  @default(false) @map("base_currency")
+   660→   660→  rateUpdatedAt      DateTime @default(now()) @map("rate_updated_at")
+   661→   661→  isActive           Boolean  @default(true) @map("is_active")
+   662→   662→  createdAt          DateTime @default(now()) @map("created_at")
+   663→   663→  updatedAt          DateTime @updatedAt @map("updated_at")
+   664→   664→
+   665→   665→  markets Market[]
+   666→   666→
+   667→   667→  @@map("currencies")
+   668→   668→}
+   669→   669→
+   670→   670→model Market {
+   671→   671→  id                 String   @id @default(uuid())
+   672→   672→  code               String   @unique // 'KE', 'GLOBAL', 'EA', etc.
+   673→   673→  name               String
+   674→   674→  currencyCode       String   @map("currency_code")
+   675→   675→  countryCodes       String[] @map("country_codes")
+   676→   676→  active             Boolean  @default(true)
+   677→   677→  defaultLocale      String   @default("en-US") @map("default_locale")
+   678→   678→  vatRate            Decimal  @default(0.1600) @map("vat_rate") @db.Decimal(5, 4)
+   679→   679→  taxIncludedInPrice Boolean  @default(true) @map("tax_included_in_price")
+   680→   680→  roundingRule       String   @default("INTEGER") @map("rounding_rule") // INTEGER, NINETY_NINE, EXACT
+   681→   681→  createdAt          DateTime @default(now()) @map("created_at")
+   682→   682→  updatedAt          DateTime @updatedAt @map("updated_at")
+   683→   683→
+   684→   684→  currency          Currency           @relation(fields: [currencyCode], references: [code])
+   685→   685→  priceBooks        PriceBook[]
+   686→   686→  proposals         Proposal[]
+   687→   687→  leads             Lead[]
+   688→   688→  taxRules          TaxRule[]
+   689→   689→  marketAdjustments MarketAdjustment[]
+   690→   690→
+   691→   691→  @@index([currencyCode])
+   692→   692→  @@map("markets")
+   693→   693→}
+   694→   694→
+   695→   695→model TaxRule {
+   696→   696→  id             String    @id @default(uuid())
+   697→   697→  marketId       String    @map("market_id")
+   698→   698→  name           String // e.g. "KRA Standard VAT (16%)", "Export Zero-Rate"
+   699→   699→  taxType        String    @default("VAT") @map("tax_type") // VAT, SALES_TAX, GST
+   700→   700→  rate           Decimal   @db.Decimal(5, 4) // e.g. 0.1600
+   701→   701→  isInclusive    Boolean   @default(true) @map("is_inclusive")
+   702→   702→  countryCode    String?   @map("country_code")
+   703→   703→  effectiveFrom  DateTime  @default(now()) @map("effective_from")
+   704→   704→  effectiveUntil DateTime? @map("effective_until")
+   705→   705→  active         Boolean   @default(true)
+   706→   706→  createdAt      DateTime  @default(now()) @map("created_at")
+   707→   707→  updatedAt      DateTime  @updatedAt @map("updated_at")
+   708→   708→
+   709→   709→  market Market @relation(fields: [marketId], references: [id])
+   710→   710→
+   711→   711→  @@index([marketId])
+   712→   712→  @@index([active])
+   713→   713→  @@index([effectiveFrom, effectiveUntil])
+   714→   714→  @@map("tax_rules")
+   715→   715→}
+   716→   716→
+   717→   717→model PriceBook {
+   718→   718→  id             String    @id // e.g. "KE-2026-v1", "GLOBAL-2026-v1"
+   719→   719→  marketId       String    @map("market_id")
+   720→   720→  name           String
+   721→   721→  version        String // e.g. "2026-v1"
+   722→   722→  effectiveFrom  DateTime  @map("effective_from")
+   723→   723→  effectiveUntil DateTime? @map("effective_until")
+   724→   724→  status         String    @default("active") // "active", "archived", "draft"
+   725→   725→  createdAt      DateTime  @default(now()) @map("created_at")
+   726→   726→  updatedAt      DateTime  @updatedAt @map("updated_at")
+   727→   727→
+   728→   728→  market    Market     @relation(fields: [marketId], references: [id])
+   729→   729→  prices    Price[]
+   730→   730→  proposals Proposal[]
+   731→   731→  leads     Lead[]
+   732→   732→
+   733→   733→  @@index([marketId])
+   734→   734→  @@index([status])
+   735→   735→  @@index([effectiveFrom, effectiveUntil])
+   736→   736→  @@map("price_books")
+   737→   737→}
+   738→   738→
+   739→   739→model Price {
+   740→   740→  id            String   @id @default(uuid())
+   741→   741→  priceBookId   String   @map("price_book_id")
+   742→   742→  productId     String   @map("product_id") // e.g. "website-business", "addon-seo"
+   743→   743→  amount        Decimal  @db.Decimal(12, 2)
+   744→   744→  billingPeriod String?  @map("billing_period") // "one-time", "month", "year"
+   745→   745→  minPrice      Decimal? @map("min_price") @db.Decimal(12, 2)
+   746→   746→  maxPrice      Decimal? @map("max_price") @db.Decimal(12, 2)
+   747→   747→  createdAt     DateTime @default(now()) @map("created_at")
+   748→   748→  updatedAt     DateTime @updatedAt @map("updated_at")
+   749→   749→
+   750→   750→  priceBook PriceBook @relation(fields: [priceBookId], references: [id])
+   751→   751→
+   752→   752→  @@unique([priceBookId, productId])
+   753→   753→  @@index([productId])
+   754→   754→  @@map("prices")
+   755→   755→}
+   756→   756→
+   757→   757→model MarketAdjustment {
+   758→   758→  id             String    @id @default(uuid())
+   759→   759→  marketId       String    @map("market_id")
+   760→   760→  productId      String?   @map("product_id") // specific product or null for all
+   761→   761→  name           String // e.g. "Early Adopter Subsidy", "Annual Prepayment Discount"
+   762→   762→  adjustmentType String    @map("adjustment_type") // PERCENTAGE_DISCOUNT, FIXED_DISCOUNT, SURCHARGE
+   763→   763→  value          Decimal   @db.Decimal(12, 2)
+   764→   764→  minSpend       Decimal?  @map("min_spend") @db.Decimal(12, 2)
+   765→   765→  maxDiscount    Decimal?  @map("max_discount") @db.Decimal(12, 2)
+   766→   766→  couponCode     String?   @map("coupon_code")
+   767→   767→  effectiveFrom  DateTime  @default(now()) @map("effective_from")
+   768→   768→  effectiveUntil DateTime? @map("effective_until")
+   769→   769→  active         Boolean   @default(true)
+   770→   770→  createdAt      DateTime  @default(now()) @map("created_at")
+   771→   771→  updatedAt      DateTime  @updatedAt @map("updated_at")
+   772→   772→
+   773→   773→  market Market @relation(fields: [marketId], references: [id])
+   774→   774→
+   775→   775→  @@index([marketId])
+   776→   776→  @@index([couponCode])
+   777→   777→  @@index([active])
+   778→   778→  @@index([effectiveFrom, effectiveUntil])
+   779→   779→  @@map("market_adjustments")
+   780→   780→}
+   781→   781→
+   782→   782→model Proposal {
+   783→   783→  id             String   @id @default(uuid())
+   784→   784→  proposalCode   String   @unique @map("proposal_code")
+   785→   785→  marketId       String   @map("market_id")
+   786→   786→  priceBookId    String   @map("price_book_id")
+   787→   787→  currency       String
+   788→   788→  billingCountry String   @map("billing_country")
+   789→   789→  clientEmail    String   @map("client_email")
+   790→   790→  clientName     String?  @map("client_name")
+   791→   791→  clientCompany  String?  @map("client_company")
+   792→   792→  lineItems      Json     @map("line_items")
+   793→   793→  totalAmount    Decimal  @map("total_amount") @db.Decimal(12, 2)
+   794→   794→  status         String   @default("LOCKED") // LOCKED, ACCEPTED, EXPIRED
+   795→   795→  expiresAt      DateTime @map("expires_at")
+   796→   796→  createdAt      DateTime @default(now()) @map("created_at")
+   797→   797→  updatedAt      DateTime @updatedAt @map("updated_at")
+   798→   798→
+   799→   799→  market    Market    @relation(fields: [marketId], references: [id])
+   800→   800→  priceBook PriceBook @relation(fields: [priceBookId], references: [id])
+   801→   801→
+   802→   802→  @@index([marketId])
+   803→   803→  @@index([priceBookId])
+   804→   804→  @@index([clientEmail])
+   805→   805→  @@map("proposals")
+   806→   806→}
+   807→   807→
+   808→   808→model Lead {
+   809→   809→  id              String   @id @default(uuid())
+   810→   810→  name            String
+   811→   811→  email           String
+   812→   812→  company         String?
+   813→   813→  phone           String?
+   814→   814→  country         String
+   815→   815→  marketId        String   @map("market_id")
+   816→   816→  currency        String
+   817→   817→  priceBookId     String   @map("price_book_id")
+   818→   818→  serviceInterest String   @map("service_interest")
+   819→   819→  source          String   @default("web")
+   820→   820→  notes           String?
+   821→   821→  createdAt       DateTime @default(now()) @map("created_at")
+   822→   822→  updatedAt       DateTime @updatedAt @map("updated_at")
+   823→   823→
+   824→   824→  market    Market    @relation(fields: [marketId], references: [id])
+   825→   825→  priceBook PriceBook @relation(fields: [priceBookId], references: [id])
+   826→   826→
+   827→   827→  @@index([marketId])
+   828→   828→  @@index([priceBookId])
+   829→   829→  @@index([email])
+   830→   830→  @@index([country])
+   831→   831→  @@map("leads")
+   832→   832→}
+   833→   833→
+   834→   834→model PricingAuditLog {
+   835→   835→  id           String   @id @default(uuid())
+   836→   836→  entityType   String   @map("entity_type") // PRICE, PRICE_BOOK, TAX_RULE, MARKET_ADJUSTMENT, MARKET, CURRENCY
+   837→   837→  entityId     String   @map("entity_id")
+   838→   838→  action       String // CREATE, UPDATE, ARCHIVE, DELETE
+   839→   839→  changedBy    String   @map("changed_by") // user ID or system
+   840→   840→  oldValues    Json?    @map("old_values")
+   841→   841→  newValues    Json?    @map("new_values")
+   842→   842→  changeReason String?  @map("change_reason")
+   843→   843→  ipAddress    String?  @map("ip_address")
+   844→   844→  userAgent    String?  @map("user_agent")
+   845→   845→  timestamp    DateTime @default(now())
+   846→   846→
+   847→   847→  @@index([entityType, entityId])
+   848→   848→  @@index([changedBy])
+   849→   849→  @@index([timestamp])
+   850→   850→  @@map("pricing_audit_logs")
+   851→   851→}
+   852→   852→
+   853→   853→// ─────────────────────────────────────────────────────────────────────────────
+   854→   854→// PLATFORM PROVISIONING OUTBOX & STATUS PROJECTION (Phase 3)
+   855→   855→// ─────────────────────────────────────────────────────────────────────────────
+   856→   856→
+   857→   857→enum PlatformOutboxStatus {
+   858→   858→  PENDING
+   859→   859→  PROCESSING
+   860→   860→  ACCEPTED
+   861→   861→  DEAD
+   862→   862→}
+   863→   863→
+   864→   864→model PlatformProvisioningOutbox {
+   865→   865→  id                  String               @id @default(uuid())
+   866→   866→  invoiceId           String               @map("invoice_id")
+   867→   867→  clientId            String               @map("client_id")
+   868→   868→  subscriptionId      String?              @map("subscription_id")
+   869→   869→  lineIndex           Int                  @map("line_index")
+   870→   870→  schemaVersion       String               @default("1.0.0") @map("schema_version")
+   871→   871→  eventId             String               @unique @map("event_id")
+   872→   872→  correlationId       String               @map("correlation_id")
+   873→   873→  idempotencyKey      String               @unique @map("idempotency_key")
+   874→   874→  requestFingerprint  String               @map("request_fingerprint")
+   875→   875→  externalCustomerId  String               @map("external_customer_id")
+   876→   876→  externalOrderId     String               @unique @map("external_order_id")
+   877→   877→  payload             Json
+   878→   878→  status              PlatformOutboxStatus @default(PENDING)
+   879→   879→  attemptCount        Int                  @default(0) @map("attempt_count")
+   880→   880→  maxAttempts         Int                  @default(8) @map("max_attempts")
+   881→   881→  leaseToken          String?              @map("lease_token")
+   882→   882→  leaseExpiresAt      DateTime?            @map("lease_expires_at")
+   883→   883→  nextAttemptAt       DateTime             @default(now()) @map("next_attempt_at")
+   884→   884→  platformOperationId String?              @map("platform_operation_id")
+   885→   885→  lastHttpStatus      Int?                 @map("last_http_status")
+   886→   886→  lastErrorCode       String?              @map("last_error_code")
+   887→   887→  acceptedAt          DateTime?            @map("accepted_at")
+   888→   888→  deadLetteredAt      DateTime?            @map("dead_lettered_at")
+   889→   889→  createdAt           DateTime             @default(now()) @map("created_at")
+   890→   890→  updatedAt           DateTime             @updatedAt @map("updated_at")
+   891→   891→
+   892→   892→  invoice    Invoice                         @relation(fields: [invoiceId], references: [id])
+   893→   893→  client     Client                          @relation(fields: [clientId], references: [id])
+   894→   894→  projection PlatformProvisioningProjection?
+   895→   895→
+   896→   896→  @@unique([invoiceId, lineIndex])
+   897→   897→  @@index([status, nextAttemptAt])
+   898→   898→  @@index([clientId, createdAt])
+   899→   899→  @@map("platform_provisioning_outbox")
+   900→   900→}
+   901→   901→
+   902→   902→model PlatformProvisioningProjection {
+   903→   903→  id                String   @id @default(uuid())
+   904→   904→  operationId       String   @unique @map("operation_id")
+   905→   905→  outboxId          String?  @unique @map("outbox_id")
+   906→   906→  clientId          String?  @map("client_id")
+   907→   907→  externalOrderId   String   @unique @map("external_order_id")
+   908→   908→  status            String
+   909→   909→  currentStep       String?  @map("current_step")
+   910→   910→  platformTenantId  String?  @map("platform_tenant_id")
+   911→   911→  installationId    String?  @map("installation_id")
+   912→   912→  requestedDomain   String?  @map("requested_domain")
+   913→   913→  platformDeploymentId String? @map("platform_deployment_id")
+   914→   914→  failureCode       String?  @map("failure_code")
+   915→   915→  failureRetryable  Boolean? @map("failure_retryable")
+   916→   916→  lastEventId           String?   @map("last_event_id")
+   917→   917→  lastCorrelationId     String?   @map("last_correlation_id")
+   918→   918→  subscriptionStatus    String?   @map("subscription_status")
+   919→   919→  graceEndsAt           DateTime? @map("grace_ends_at")
+   920→   920→  lifecycleReasonCode   String?   @map("lifecycle_reason_code")
+   921→   921→  customerStatusMessage String?   @map("customer_status_message")
+   922→   922→  platformUpdatedAt     DateTime  @map("platform_updated_at")
+   923→   923→  createdAt             DateTime  @default(now()) @map("created_at")
+   924→   924→  updatedAt             DateTime  @updatedAt @map("updated_at")
+   925→   925→
+   926→   926→  outbox PlatformProvisioningOutbox? @relation(fields: [outboxId], references: [id])
+   927→   927→  client Client?                     @relation(fields: [clientId], references: [id])
+   928→   928→  hostingAccount HostingAccount?
+   929→   929→
+   930→   930→  @@index([clientId, status])
+   931→   931→  @@index([status, platformUpdatedAt])
+   932→   932→  @@unique([platformDeploymentId], map: "platform_provisioning_projections_platform_deployment_id_key")
+   933→   933→  @@map("platform_provisioning_projections")
+   934→   934→}
+   935→   935→
+   936→   936→model SubscriptionLifecycleOutbox {
+   937→   937→  id              String               @id @default(uuid())
+   938→   938→  subscriptionId  String               @map("subscription_id")
+   939→   939→  clientId        String               @map("client_id")
+   940→   940→  externalOrderId String               @map("external_order_id")
+   941→   941→  action          String
+   942→   942→  reasonCode      String               @map("reason_code")
+   943→   943→  effectiveAt     DateTime             @map("effective_at")
+   944→   944→  graceEndsAt     DateTime?            @map("grace_ends_at")
+   945→   945→  eventId         String               @unique @map("event_id")
+   946→   946→  correlationId   String               @map("correlation_id")
+   947→   947→  idempotencyKey  String               @unique @map("idempotency_key")
+   948→   948→  payload         Json
+   949→   949→  status          PlatformOutboxStatus @default(PENDING)
+   950→   950→  attemptCount    Int                  @default(0) @map("attempt_count")
+   951→   951→  maxAttempts     Int                  @default(8) @map("max_attempts")
+   952→   952→  leaseToken      String?              @map("lease_token")
+   953→   953→  leaseExpiresAt  DateTime?            @map("lease_expires_at")
+   954→   954→  nextAttemptAt   DateTime             @default(now()) @map("next_attempt_at")
+   955→   955→  lastHttpStatus  Int?                 @map("last_http_status")
+   956→   956→  lastErrorCode   String?              @map("last_error_code")
+   957→   957→  acceptedAt      DateTime?            @map("accepted_at")
+   958→   958→  deadLetteredAt  DateTime?            @map("dead_lettered_at")
+   959→   959→  createdAt       DateTime             @default(now()) @map("created_at")
+   960→   960→  updatedAt       DateTime             @updatedAt @map("updated_at")
+   961→   961→
+   962→   962→  client       Client       @relation(fields: [clientId], references: [id])
+   963→   963→  subscription Subscription @relation(fields: [subscriptionId], references: [id])
+   964→   964→
+   965→   965→  @@index([status, nextAttemptAt])
+   966→   966→  @@index([subscriptionId, createdAt])
+   967→   967→  @@index([clientId, createdAt])
+   968→   968→  @@map("subscription_lifecycle_outbox")
+   969→   969→}
+   970→   970→
+   971→   971→model PlatformCallbackInbox {
+   972→   972→  id             String   @id @default(uuid())
+   973→   973→  eventId        String   @unique @map("event_id")
+   974→   974→  correlationId  String   @map("correlation_id")
+   975→   975→  operationId    String   @map("operation_id")
+   976→   976→  eventType      String   @map("event_type")
+   977→   977→  statusSnapshot String   @map("status_snapshot")
+   978→   978→  occurredAt     DateTime @map("occurred_at")
+   979→   979→  receivedAt     DateTime @default(now()) @map("received_at")
+   980→   980→
+   981→   981→  @@index([operationId, receivedAt])
+   982→   982→  @@map("platform_callback_inbox")
+   983→   983→}
+   984→   984→
+   985→   985→model OidcIdentityLink {
+   986→   986→  id          String    @id @default(cuid())
+   987→   987→  issuer      String
+   988→   988→  subject     String
+   989→   989→  userId      String    @unique @map("user_id") @db.Uuid
+   990→   990→  clientId    String?   @unique @map("client_id")
+   991→   991→  email       String?
+   992→   992→  claimMethod String    @default("EXPLICIT_CLAIM_TOKEN") @map("claim_method")
+   993→   993→  linkedBy    String?   @map("linked_by") @db.Uuid
+   994→   994→  metadata    Json      @default("{}")
+   995→   995→  createdAt   DateTime  @default(now()) @map("created_at")
+   996→   996→  updatedAt   DateTime  @updatedAt @map("updated_at")
+   997→   997→  revokedAt   DateTime? @map("revoked_at")
+   998→   998→
+   999→   999→  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  1000→  1000→  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  1001→  1001→
+  1002→  1002→  @@unique([issuer, subject])
+  1003→  1003→  @@index([userId])
+  1004→  1004→  @@index([clientId])
+  1005→  1005→  @@map("oidc_identity_links")
+  1006→  1006→}
+  1007→  1007→

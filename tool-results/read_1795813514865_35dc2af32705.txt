@@ -1,0 +1,652 @@
+     1→'use client';
+     2→
+     3→import React, { useState, useEffect, Suspense } from 'react';
+     4→import { useSearchParams } from 'next/navigation';
+     5→import {
+     6→  Activity,
+     7→  Globe,
+     8→  Radio,
+     9→  Search,
+    10→  CheckCircle2,
+    11→  RefreshCw,
+    12→  Terminal,
+    13→  RotateCcw,
+    14→  ShieldAlert,
+    15→  UserCheck,
+    16→  Eye,
+    17→  Check,
+    18→  Cpu,
+    19→  AlertCircle,
+    20→  ArrowRight,
+    21→  DollarSign,
+    22→  Key,
+    23→  Lock,
+    24→  Server,
+    25→  ShieldCheck,
+    26→  Copy,
+    27→  AlertTriangle,
+    28→  Zap,
+    29→  FileText,
+    30→} from 'lucide-react';
+    31→import {
+    32→  useAdminClients,
+    33→  useClusterHealth,
+    34→  useWebhookLogs,
+    35→  useReplayWebhook,
+    36→  useReconcilePayments,
+    37→  useResolveDns,
+    38→  useImpersonateClient,
+    39→  useTroubleshootingOverview,
+    40→  useOrphanPayments,
+    41→  useRemediateOrphanPayment,
+    42→  useDnsSslFleet,
+    43→  useRemediateDnsSsl,
+    44→  useWebhookFailures,
+    45→  useRetryWebhooksBatch,
+    46→  useUnsyncedInvoices,
+    47→  useRemediateInvoiceSync,
+    48→  useClientAccessIssues,
+    49→  useRemediateClientAccess,
+    50→  useSuspendedDomains,
+    51→  useRemediateDomainState,
+    52→  useProactiveHealthScan,
+    53→  useRemediateProactiveAnomaly,
+    54→  type ProactiveAnomaly,
+    55→} from '@/hooks/useAdminData';
+    56→import { formatDate } from '@/lib/format';
+    57→import { adminApi } from '@/lib/api';
+    58→import { useAdminPolling } from '@/hooks/useAdminPolling';
+    59→import AdminPollingControlBar from '@/components/admin/AdminPollingControlBar';
+    60→
+    61→type TroubleshootingTab =
+    62→  | 'health'
+    63→  | 'orphans'
+    64→  | 'dns'
+    65→  | 'webhooks'
+    66→  | 'invoices'
+    67→  | 'access'
+    68→  | 'domains'
+    69→  | 'impersonation';
+    70→
+    71→function AdminTroubleshootingContent() {
+    72→  const searchParams = useSearchParams();
+    73→
+    74→  // ── Tab State
+    75→  const [activeTool, setActiveTool] = useState<TroubleshootingTab>('health');
+    76→
+    77→  // ── Controlled Polling Controller
+    78→  const polling = useAdminPolling({
+    79→    defaultInterval: 15000,
+    80→  });
+    81→
+    82→  // Queries (scoped strictly to activeTool tab to eliminate ~85% idle background queries)
+    83→  const clientsQuery = useAdminClients();
+    84→  const clusterHealthQuery = useClusterHealth({
+    85→    refetchInterval: polling.getTabInterval(activeTool === 'health', 15000),
+    86→  });
+    87→  const overviewQuery = useTroubleshootingOverview({
+    88→    refetchInterval: polling.isPollingEnabled && polling.isVisible ? polling.pollingInterval : false,
+    89→  });
+    90→  const orphanQuery = useOrphanPayments({
+    91→    refetchInterval: polling.getTabInterval(activeTool === 'orphans', 15000),
+    92→  });
+    93→  const dnsFleetQuery = useDnsSslFleet({
+    94→    refetchInterval: polling.getTabInterval(activeTool === 'dns', 30000),
+    95→  });
+    96→  const webhookFailuresQuery = useWebhookFailures(50, {
+    97→    refetchInterval: polling.getTabInterval(activeTool === 'webhooks', 10000),
+    98→  });
+    99→  const webhookStreamQuery = useWebhookLogs(50, {
+   100→    refetchInterval: polling.getTabInterval(activeTool === 'webhooks', 10000),
+   101→  });
+   102→  const unsyncedInvoicesQuery = useUnsyncedInvoices({
+   103→    refetchInterval: polling.getTabInterval(activeTool === 'invoices', 15000),
+   104→  });
+   105→  const clientAccessQuery = useClientAccessIssues({
+   106→    refetchInterval: polling.getTabInterval(activeTool === 'access', 15000),
+   107→  });
+   108→  const suspendedDomainsQuery = useSuspendedDomains({
+   109→    refetchInterval: polling.getTabInterval(activeTool === 'domains', 15000),
+   110→  });
+   111→  const proactiveScanQuery = useProactiveHealthScan();
+   112→
+   113→  // Mutations
+   114→  const replayMutation = useReplayWebhook();
+   115→  const retryBatchMutation = useRetryWebhooksBatch();
+   116→  const reconcileMutation = useReconcilePayments();
+   117→  const resolveDnsMutation = useResolveDns();
+   118→  const impersonateMutation = useImpersonateClient();
+   119→  const remediateOrphanMutation = useRemediateOrphanPayment();
+   120→  const remediateDnsSslMutation = useRemediateDnsSsl();
+   121→  const remediateInvoiceMutation = useRemediateInvoiceSync();
+   122→  const remediateAccessMutation = useRemediateClientAccess();
+   123→  const remediateDomainMutation = useRemediateDomainState();
+   124→  const remediateProactiveMutation = useRemediateProactiveAnomaly();
+   125→
+   126→  // ── Action Feedback State
+   127→  const [inFlightActionId, setInFlightActionId] = useState<string | null>(null);
+   128→  const [feedbackSuccess, setFeedbackSuccess] = useState<string | null>(null);
+   129→  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+   130→
+   131→  // ── DNS Inspector State (Manual Single Domain)
+   132→  const [dnsDomain, setDnsDomain] = useState('acaciahealthcare.co.ke');
+   133→  const [dnsResults, setDnsResults] = useState<any>(null);
+   134→  const [dnsError, setDnsError] = useState<string | null>(null);
+   135→
+   136→  // ── Webhook Filter State
+   137→  const [webhookFilter, setWebhookFilter] = useState<'failures' | 'all'>('failures');
+   138→
+   139→  // ── Generated Magic Link Modal State
+   140→  const [generatedMagicLink, setGeneratedMagicLink] = useState<{
+   141→    clientId: string;
+   142→    clientName: string;
+   143→    url: string;
+   144→    email?: string;
+   145→    emailDispatched?: boolean;
+   146→    isClaim?: boolean;
+   147→  } | null>(null);
+   148→  const [copiedLink, setCopiedLink] = useState(false);
+   149→  const [isResendingEmail, setIsResendingEmail] = useState(false);
+   150→  const [emailResentSuccess, setEmailResentSuccess] = useState(false);
+   151→
+   152→  // ── Impersonation State
+   153→  const [impersonateClient, setImpersonateClient] = useState('');
+   154→  const [impersonationSession, setImpersonationSession] = useState<{
+   155→    token: string;
+   156→    clientName: string;
+   157→  } | null>(null);
+   158→  const [impersonationError, setImpersonationError] = useState<string | null>(null);
+   159→
+   160→  // Deep-linking from query params
+   161→  useEffect(() => {
+   162→    const tabParam = (searchParams?.get('tab') || searchParams?.get('tool')) as TroubleshootingTab | null;
+   163→    if (
+   164→      tabParam &&
+   165→      [
+   166→        'health',
+   167→        'orphans',
+   168→        'dns',
+   169→        'webhooks',
+   170→        'invoices',
+   171→        'access',
+   172→        'domains',
+   173→        'impersonation',
+   174→      ].includes(tabParam)
+   175→    ) {
+   176→      setActiveTool(tabParam);
+   177→    }
+   178→    const impersonateParam = searchParams?.get('impersonate');
+   179→    if (impersonateParam) {
+   180→      setActiveTool('impersonation');
+   181→      setImpersonateClient(impersonateParam);
+   182→    }
+   183→  }, [searchParams]);
+   184→
+   185→  // Flash feedback helper
+   186→  const showFeedback = (successMsg: string | null, errorMsg: string | null = null) => {
+   187→    if (successMsg) {
+   188→      setFeedbackSuccess(successMsg);
+   189→      setTimeout(() => setFeedbackSuccess(null), 4500);
+   190→    }
+   191→    if (errorMsg) {
+   192→      setFeedbackError(errorMsg);
+   193→      setTimeout(() => setFeedbackError(null), 6000);
+   194→    }
+   195→  };
+   196→
+   197→  // ── Handler: Single Domain DNS Resolve
+   198→  const handleCheckDns = async () => {
+   199→    if (!dnsDomain.trim()) return;
+   200→    setDnsError(null);
+   201→    setDnsResults(null);
+   202→    try {
+   203→      const res = await resolveDnsMutation.mutateAsync(dnsDomain.trim());
+   204→      setDnsResults(res);
+   205→    } catch (err: any) {
+   206→      setDnsError(err?.response?.data?.message || err?.message || 'Failed to inspect domain.');
+   207→    }
+   208→  };
+   209→
+   210→  // ── Handler: Orphan Payment Remediation
+   211→  const handleRemediateOrphan = async (
+   212→    paymentLogId: string,
+   213→    action: 'LINK_AND_SETTLE' | 'CREDIT_CLIENT',
+   214→    targetInvoiceId?: string,
+   215→    targetClientId?: string,
+   216→  ) => {
+   217→    setInFlightActionId(`orphan-${paymentLogId}-${action}`);
+   218→    try {
+   219→      const res = await remediateOrphanMutation.mutateAsync({
+   220→        paymentLogId,
+   221→        action,
+   222→        targetInvoiceId,
+   223→        targetClientId,
+   224→      });
+   225→      showFeedback(res.message || 'Payment successfully resolved and reconciled.');
+   226→    } catch (err: any) {
+   227→      showFeedback(null, err?.response?.data?.message || 'Orphan remediation failed.');
+   228→    } finally {
+   229→      setInFlightActionId(null);
+   230→    }
+   231→  };
+   232→
+   233→  // ── Handler: Fleet DNS / SSL Remediation
+   234→  const handleRemediateDnsSsl = async (
+   235→    domain: string,
+   236→    action: 'REFRESH_SSL' | 'REISSUE_SSL',
+   237→    hostingAccountId?: string,
+   238→  ) => {
+   239→    setInFlightActionId(`ssl-${domain}-${action}`);
+   240→    try {
+   241→      const res = await remediateDnsSslMutation.mutateAsync({
+   242→        domain,
+   243→        action,
+   244→        hostingAccountId,
+   245→      });
+   246→      showFeedback(res.message || `SSL action ${action} completed successfully for ${domain}.`);
+   247→    } catch (err: any) {
+   248→      showFeedback(null, err?.response?.data?.message || `SSL remediation failed for ${domain}.`);
+   249→    } finally {
+   250→      setInFlightActionId(null);
+   251→    }
+   252→  };
+   253→
+   254→  // ── Handler: Single Webhook Replay
+   255→  const handleReplaySingleWebhook = async (id: string) => {
+   256→    setInFlightActionId(`wh-single-${id}`);
+   257→    try {
+   258→      const res = await replayMutation.mutateAsync(id);
+   259→      showFeedback(`Webhook payment re-verified. Settle status: ${res?.settled ? 'Settled' : 'Not settled'}`);
+   260→    } catch (err: any) {
+   261→      showFeedback(null, err?.response?.data?.message || 'Webhook re-verification failed.');
+   262→    } finally {
+   263→      setInFlightActionId(null);
+   264→    }
+   265→  };
+   266→
+   267→  // ── Handler: Batch Webhooks Retry
+   268→  const handleRetryWebhooksBatch = async () => {
+   269→    setInFlightActionId('wh-batch');
+   270→    try {
+   271→      const res = await retryBatchMutation.mutateAsync(24);
+   272→      showFeedback(`Batch retry complete: scanned ${res?.scanned || 0}, settled ${res?.settled || 0}, failed ${res?.failed || 0}.`);
+   273→    } catch (err: any) {
+   274→      showFeedback(null, err?.response?.data?.message || 'Batch webhook retry failed.');
+   275→    } finally {
+   276→      setInFlightActionId(null);
+   277→    }
+   278→  };
+   279→
+   280→  // ── Handler: Invoice Sync Remediation
+   281→  const handleRemediateInvoice = async (
+   282→    invoiceId: string,
+   283→    action: 'SYNC_FROM_PAYMENTS' | 'RECALCULATE_FROM_ITEMS' | 'MARK_PAID' | 'MARK_OVERDUE',
+   284→  ) => {
+   285→    setInFlightActionId(`inv-${invoiceId}-${action}`);
+   286→    try {
+   287→      const res = await remediateInvoiceMutation.mutateAsync({ invoiceId, action });
+   288→      showFeedback(res.message || 'Invoice synchronization action completed successfully.');
+   289→    } catch (err: any) {
+   290→      showFeedback(null, err?.response?.data?.message || 'Invoice sync remediation failed.');
+   291→    } finally {
+   292→      setInFlightActionId(null);
+   293→    }
+   294→  };
+   295→
+   296→  // ── Handler: Client Access Remediation
+   297→  const handleRemediateAccess = async (
+   298→    clientId: string,
+   299→    clientName: string,
+   300→    action: 'UNLOCK_ACCOUNT' | 'GENERATE_RESET_LINK' | 'RESTORE_USER',
+   301→    fallbackEmail?: string,
+   302→  ) => {
+   303→    setInFlightActionId(`access-${clientId}-${action}`);
+   304→    try {
+   305→      const res = await remediateAccessMutation.mutateAsync({ clientId, action });
+   306→      if (action === 'GENERATE_RESET_LINK' && res.resetLink) {
+   307→        const targetEmail = res.recipientEmail || fallbackEmail;
+   308→        const isClaim = res.resetLink.includes('/claim');
+   309→
+   310→        let effectiveUrl = res.resetLink;
+   311→        if (typeof window !== 'undefined' && res.resetLink) {
+   312→          try {
+   313→            const parsed = new URL(res.resetLink);
+   314→            effectiveUrl = `${window.location.origin}${parsed.pathname}${parsed.search}`;
+   315→          } catch {
+   316→            // Keep original
+   317→          }
+   318→        }
+   319→
+   320→        // Automatically dispatch email via Next.js mailer
+   321→        let emailDispatched = false;
+   322→        if (targetEmail) {
+   323→          try {
+   324→            const dispatchRes = await adminApi.dispatchAdminLinkEmail({
+   325→              to: targetEmail,
+   326→              url: effectiveUrl,
+   327→              clientName,
+   328→              type: isClaim ? 'claim' : 'magic',
+   329→            });
+   330→            emailDispatched = dispatchRes?.delivered ?? true;
+   331→          } catch (dispatchErr) {
+   332→            console.warn('[Troubleshooting] Auto-email dispatch warning:', dispatchErr);
+   333→          }
+   334→        }
+   335→
+   336→        setGeneratedMagicLink({
+   337→          clientId,
+   338→          clientName,
+   339→          url: effectiveUrl,
+   340→          email: targetEmail,
+   341→          emailDispatched,
+   342→          isClaim,
+   343→        });
+   344→
+   345→        showFeedback(
+   346→          targetEmail
+   347→            ? `${isClaim ? 'Activation claim link' : 'Magic login link'} generated and automatically emailed to ${targetEmail}!`
+   348→            : 'Access link generated successfully.',
+   349→        );
+   350→      } else {
+   351→        showFeedback(res.message || `Account for ${clientName} restored to ACTIVE standing.`);
+   352→      }
+   353→    } catch (err: any) {
+   354→      showFeedback(null, err?.response?.data?.message || 'Client access remediation failed.');
+   355→    } finally {
+   356→      setInFlightActionId(null);
+   357→    }
+   358→  };
+   359→
+   360→  // ── Handler: Domain State Remediation
+   361→  const handleRemediateDomain = async (
+   362→    hostingAccountId: string,
+   363→    domain: string,
+   364→    action: 'UNSUSPEND' | 'NORMALIZE_STATUS',
+   365→  ) => {
+   366→    setInFlightActionId(`dom-${hostingAccountId}-${action}`);
+   367→    try {
+   368→      const res = await remediateDomainMutation.mutateAsync({ hostingAccountId, action });
+   369→      showFeedback(res.message || `Domain ${domain} unsuspended and restored to ACTIVE.`);
+   370→    } catch (err: any) {
+   371→      showFeedback(null, err?.response?.data?.message || `Failed to unsuspend ${domain}.`);
+   372→    } finally {
+   373→      setInFlightActionId(null);
+   374→    }
+   375→  };
+   376→
+   377→  // ── Handler: Impersonation Minting
+   378→  const handleImpersonate = async () => {
+   379→    if (!impersonateClient) return;
+   380→    setImpersonationError(null);
+   381→    setImpersonationSession(null);
+   382→    try {
+   383→      const res = await impersonateMutation.mutateAsync(impersonateClient);
+   384→      setImpersonationSession({
+   385→        token: res.token,
+   386→        clientName: res.client?.businessName || 'Client',
+   387→      });
+   388→    } catch (err: any) {
+   389→      setImpersonationError(err?.response?.data?.message || 'Could not mint impersonation session.');
+   390→    }
+   391→  };
+   392→
+   393→  // ── Handler: Proactive Anomaly Remediation (M3 / R3)
+   394→  const handleRemediateProactive = async (anomaly: ProactiveAnomaly) => {
+   395→    const actionKey = `proactive-${anomaly.id}`;
+   396→    setInFlightActionId(actionKey);
+   397→    try {
+   398→      const res = await remediateProactiveMutation.mutateAsync({
+   399→        anomalyId: anomaly.id,
+   400→        rule: anomaly.rule,
+   401→        remediationAction: anomaly.remediationAction,
+   402→        remediationPayload: anomaly.remediationPayload,
+   403→      });
+   404→      showFeedback(res.message || `Remediation executed for ${anomaly.title}`);
+   405→      await proactiveScanQuery.refetch();
+   406→    } catch (err: any) {
+   407→      showFeedback(null, err?.response?.data?.message || 'Proactive remediation failed.');
+   408→    } finally {
+   409→      setInFlightActionId(null);
+   410→    }
+   411→  };
+   412→
+   413→  const getProactiveActionLabel = (action: string) => {
+   414→    switch (action) {
+   415→      case 'REFRESH_SSL':
+   416→        return 'Renew / Refresh SSL';
+   417→      case 'REISSUE_SSL':
+   418→        return "Reissue Let's Encrypt SSL";
+   419→      case 'RETRY_WEBHOOK_BURST':
+   420→        return 'Retry Webhook Burst (1h)';
+   421→      case 'AUTO_APPLY_PAYMENT':
+   422→        return 'Auto-Apply & Settle Payment';
+   423→      case 'EXTEND_AND_ACTIVATE_QUOTE':
+   424→        return 'Extend Quote & Provision Project';
+   425→      default:
+   426→        return action.replace(/_/g, ' ');
+   427→    }
+   428→  };
+   429→
+   430→  const health = clusterHealthQuery.data;
+   431→  const overview = overviewQuery.data;
+   432→  const orphanCount = orphanQuery.data?.count ?? overview?.orphanPaymentsCount ?? 0;
+   433→  const dnsRiskCount = dnsFleetQuery.data?.issuesCount ?? overview?.dnsSslIssuesCount ?? 0;
+   434→  const webhookBurst = webhookFailuresQuery.data?.burstDetected ?? overview?.burstAnomalyDetected ?? false;
+   435→  const unsyncedCount = unsyncedInvoicesQuery.data?.totalUnsynced ?? 0;
+   436→  const accessItems = clientAccessQuery.data?.items ?? [];
+   437→  const actualLockedCount = accessItems.filter(
+   438→    (i: any) => i.lockoutReason === 'CLIENT_SUSPENDED' || i.lockoutReason === 'CLIENT_SOFT_DELETED' || i.lockoutReason === 'USER_SOFT_DELETED',
+   439→  ).length;
+   440→  const unclaimedCount = accessItems.filter((i: any) => i.lockoutReason === 'PASSWORD_UNSET').length;
+   441→  const suspendedDomainCount = suspendedDomainsQuery.data?.totalSuspended ?? overview?.suspendedDomainsCount ?? 0;
+   442→
+   443→  const handleGlobalRefresh = async () => {
+   444→    await Promise.allSettled([
+   445→      proactiveScanQuery.refetch(),
+   446→      clusterHealthQuery.refetch(),
+   447→      overviewQuery.refetch(),
+   448→      orphanQuery.refetch(),
+   449→      dnsFleetQuery.refetch(),
+   450→      webhookFailuresQuery.refetch(),
+   451→      webhookStreamQuery.refetch(),
+   452→      unsyncedInvoicesQuery.refetch(),
+   453→      clientAccessQuery.refetch(),
+   454→      suspendedDomainsQuery.refetch(),
+   455→      clientsQuery.refetch(),
+   456→    ]);
+   457→    showFeedback('Refreshed diagnostic telemetry across all systems.');
+   458→  };
+   459→
+   460→  return (
+   461→    <div className="space-y-6">
+   462→      {/* ── Top Header ───────────────────────────────────────────────────────── */}
+   463→      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+   464→        <div>
+   465→          <div className="flex items-center gap-2">
+   466→            <h2 className="text-lg font-black text-slate-900">Admin Troubleshooting &amp; Operations Workstation</h2>
+   467→            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
+   468→              OPERATIONS DESK
+   469→            </span>
+   470→          </div>
+   471→          <p className="text-xs text-slate-500">
+   472→            One-click diagnostics and transactional remediation suite for infrastructure, gateways, billing, and tenant access
+   473→          </p>
+   474→        </div>
+   475→
+   476→        <div className="flex flex-wrap items-center gap-2">
+   477→          {proactiveScanQuery.data?.scannedAt && (
+   478→            <span className="text-[11px] text-slate-500 font-medium hidden sm:inline mr-1">
+   479→              Last scanned: <span className="font-semibold text-slate-700">{new Date(proactiveScanQuery.data.scannedAt).toLocaleTimeString()}</span>
+   480→            </span>
+   481→          )}
+   482→
+   483→          <button
+   484→            onClick={async () => {
+   485→              await proactiveScanQuery.refetch();
+   486→              showFeedback('Proactive health scan completed.');
+   487→            }}
+   488→            disabled={proactiveScanQuery.isFetching}
+   489→            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-all shadow-sm"
+   490→          >
+   491→            <RefreshCw className={`w-3.5 h-3.5 ${proactiveScanQuery.isFetching ? 'animate-spin' : ''}`} />
+   492→            <span>{proactiveScanQuery.isFetching ? 'Scanning Platform…' : 'Run Proactive Health Scan'}</span>
+   493→          </button>
+   494→
+   495→          <button
+   496→            onClick={handleGlobalRefresh}
+   497→            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-all"
+   498→          >
+   499→            <RefreshCw className="w-3.5 h-3.5" />
+   500→            <span>Refresh All</span>
+   501→          </button>
+   502→        </div>
+   503→      </div>
+   504→
+   505→      {/* ── Polling & Workstation Telemetry Control Bar ──────────────────────── */}
+   506→      <AdminPollingControlBar controller={polling} onRefresh={handleGlobalRefresh} />
+   507→
+   508→      {/* ── Real-Time Anomaly & Feedback Banners ───────────────────────────────── */}
+   509→      {feedbackSuccess && (
+   510→        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs flex items-center justify-between animate-in slide-in-from-top-1">
+   511→          <div className="flex items-center gap-2">
+   512→            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+   513→            <span className="font-medium">{feedbackSuccess}</span>
+   514→          </div>
+   515→          <button onClick={() => setFeedbackSuccess(null)} className="text-emerald-700 hover:text-emerald-950 font-bold">
+   516→            Dismiss
+   517→          </button>
+   518→        </div>
+   519→      )}
+   520→
+   521→      {feedbackError && (
+   522→        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs flex items-center justify-between animate-in slide-in-from-top-1">
+   523→          <div className="flex items-center gap-2">
+   524→            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+   525→            <span className="font-medium">{feedbackError}</span>
+   526→          </div>
+   527→          <button onClick={() => setFeedbackError(null)} className="text-rose-700 hover:text-rose-950 font-bold">
+   528→            Dismiss
+   529→          </button>
+   530→        </div>
+   531→      )}
+   532→
+   533→      {webhookBurst && (
+   534→        <div className="p-4 bg-gradient-to-r from-rose-500 to-rose-600 text-white rounded-2xl shadow-md flex items-center justify-between gap-4 animate-pulse">
+   535→          <div className="flex items-center gap-3">
+   536→            <div className="p-2 bg-white/20 rounded-xl">
+   537→              <AlertTriangle className="w-5 h-5 text-white" />
+   538→            </div>
+   539→            <div>
+   540→              <h4 className="font-bold text-xs uppercase tracking-wide">
+   541→                Proactive Alert: Payment Gateway Webhook Burst Spike Detected
+   542→              </h4>
+   543→              <p className="text-[11px] text-rose-100 mt-0.5">
+   544→                3 or more payment gateway webhooks failed within the last 15 minutes. Check gateway credentials or rerun batch verification.
+   545→              </p>
+   546→            </div>
+   547→          </div>
+   548→          <button
+   549→            onClick={() => {
+   550→              setActiveTool('webhooks');
+   551→              handleRetryWebhooksBatch();
+   552→            }}
+   553→            disabled={inFlightActionId === 'wh-batch'}
+   554→            className="px-3.5 py-1.5 bg-white text-rose-700 hover:bg-rose-50 text-xs font-bold rounded-xl shadow-sm shrink-0 transition-colors"
+   555→          >
+   556→            {inFlightActionId === 'wh-batch' ? 'Retrying…' : 'Batch Retry All Failed (24h)'}
+   557→          </button>
+   558→        </div>
+   559→      )}
+   560→
+   561→      {/* ── Proactive Intelligence Radar & Anomaly Action Deck (M3 / R3) ────── */}
+   562→      {proactiveScanQuery.isLoading && !proactiveScanQuery.data && (
+   563→        <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center justify-between animate-pulse">
+   564→          <div className="flex items-center gap-2.5">
+   565→            <RefreshCw className="w-4 h-4 text-indigo-600 animate-spin" />
+   566→            <span className="text-xs font-semibold text-slate-700">
+   567→              Running automated proactive health scans across SSL, webhooks, payments, and quotes…
+   568→            </span>
+   569→          </div>
+   570→        </div>
+   571→      )}
+   572→
+   573→      {proactiveScanQuery.data && proactiveScanQuery.data.anomalies.length === 0 && (
+   574→        <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl flex items-center justify-between">
+   575→          <div className="flex items-center gap-2.5">
+   576→            <div className="p-1.5 bg-emerald-100 rounded-lg text-emerald-700 shrink-0">
+   577→              <ShieldCheck className="w-4 h-4" />
+   578→            </div>
+   579→            <div>
+   580→              <span className="text-xs font-bold text-emerald-900">
+   581→                Proactive Intelligence Radar Clean: 0 Operational Anomalies Detected
+   582→              </span>
+   583→              <p className="text-[11px] text-emerald-700">
+   584→                All 4 proactive monitors clean: SSL fleet healthy (&gt;7 days), payment webhooks stable, payments applied, and quotes synchronized.
+   585→              </p>
+   586→            </div>
+   587→          </div>
+   588→          <span className="px-2.5 py-0.5 text-[10px] font-black bg-emerald-200 text-emerald-900 rounded-full shrink-0">
+   589→            RADAR CLEAN
+   590→          </span>
+   591→        </div>
+   592→      )}
+   593→
+   594→      {proactiveScanQuery.data && proactiveScanQuery.data.anomalies.length > 0 && (
+   595→        <div className="space-y-3">
+   596→          <div className="flex items-center justify-between">
+   597→            <div className="flex items-center gap-2">
+   598→              <span className="px-2 py-0.5 rounded text-[10px] font-black bg-rose-600 text-white uppercase tracking-wider">
+   599→                {proactiveScanQuery.data.anomalies.length} Flagged Anomaly{proactiveScanQuery.data.anomalies.length > 1 ? 'ies' : ''}
+   600→              </span>
+   601→              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+   602→                Actionable Proactive Intelligence Alerts
+   603→              </h3>
+   604→            </div>
+   605→            <div className="flex items-center gap-2 text-[11px]">
+   606→              {proactiveScanQuery.data.summary.critical > 0 && (
+   607→                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold border border-rose-200">
+   608→                  {proactiveScanQuery.data.summary.critical} Critical
+   609→                </span>
+   610→              )}
+   611→              {proactiveScanQuery.data.summary.warning > 0 && (
+   612→                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold border border-amber-200">
+   613→                  {proactiveScanQuery.data.summary.warning} Warning
+   614→                </span>
+   615→              )}
+   616→            </div>
+   617→          </div>
+   618→
+   619→          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+   620→            {proactiveScanQuery.data.anomalies.map((anomaly) => {
+   621→              const isCritical = anomaly.severity === 'CRITICAL';
+   622→              const isWarning = anomaly.severity === 'WARNING';
+   623→              const inFlight = inFlightActionId === `proactive-${anomaly.id}`;
+   624→
+   625→              return (
+   626→                <div
+   627→                  key={anomaly.id}
+   628→                  className={`p-4 rounded-2xl border transition-all ${
+   629→                    isCritical
+   630→                      ? 'bg-rose-50/70 border-rose-300 shadow-sm'
+   631→                      : isWarning
+   632→                      ? 'bg-amber-50/70 border-amber-300 shadow-sm'
+   633→                      : 'bg-slate-50 border-slate-200 shadow-sm'
+   634→                  }`}
+   635→                >
+   636→                  <div className="flex items-start justify-between gap-3">
+   637→                    <div className="flex items-start gap-2.5">
+   638→                      <div
+   639→                        className={`p-2 rounded-xl shrink-0 mt-0.5 ${
+   640→                          isCritical
+   641→                            ? 'bg-rose-100 text-rose-700'
+   642→                            : isWarning
+   643→                            ? 'bg-amber-100 text-amber-700'
+   644→                            : 'bg-slate-200 text-slate-700'
+   645→                        }`}
+   646→                      >
+   647→                        {anomaly.rule === 'SSL_EXPIRING_7D' && <Globe className="w-4 h-4" />}
+   648→                        {anomaly.rule === 'WEBHOOK_BURST' && <Radio className="w-4 h-4" />}
+   649→                        {anomaly.rule === 'UNAPPLIED_PAYMENT' && <DollarSign className="w-4 h-4" />}
+   650→                        {anomaly.rule === 'EXPIRED_QUOTE_DEPOSIT' && <FileText className="w-4 h-4" />}
+
+[showing lines 1-650 of 2006; use offset=651 with limit to continue reading]

@@ -1,8 +1,10 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+// Bazion Unified Platform — Authoritative Schema v1.0
+// Unifies the BazionWeb commercial model (clients, plans, subscriptions, invoices,
+// payments, projects, tickets, hosting, backups, vault, notifications, audit)
+// with the Bazion Web Platform tenant model (tenants, module entitlements,
+// domains, provisioning operations, site content, media, analytics, enquiries).
+// SQLite notes: enum-like fields are Strings validated at the app layer (zod);
+// array/JSON payloads are stored as JSON-encoded Strings.
 
 generator client {
   provider = "prisma-client-js"
@@ -13,20 +15,540 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Identity & access
+// ─────────────────────────────────────────────────────────────────────────────
+
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  avatarUrl    String?
+  phone        String?
+  // PLATFORM_OWNER | PLATFORM_ADMIN | PLATFORM_SUPPORT | CLIENT
+  role         String    @default("CLIENT")
+  mfaEnabled   Boolean   @default(false)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sessions     Session[]
+  memberships  TenantMember[]
+  notifications Notification[]
+  auditLogs    AuditLog[]
 }
 
-model Post {
+model Session {
+  id             String   @id @default(cuid())
+  tokenHash      String   @unique
+  userId         String
+  // Set when a platform staff member impersonates a client (read-only sandbox)
+  impersonatedBy String?
+  sandbox        Boolean  @default(false)
+  userAgent      String?
+  ip             String?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tenancy (platform side)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  name         String
+  // CHURCH | EDUCATION | SME | ECOMMERCE | NGO | PROFESSIONAL
+  type         String   @default("SME")
+  // PROVISIONING | ACTIVE | SUSPENDED | CLOSED
+  status       String   @default("PROVISIONING")
+  ownerName    String
+  contactEmail String
+  contactPhone String?
+  country      String   @default("Kenya")
+  currency     String   @default("KES")
+  // Display tier on the admin console
+  planTier     String   @default("STARTER")
+  maintenanceMode Boolean @default(false)
+  onboardedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  members       TenantMember[]
+  entitlements  ModuleEntitlement[]
+  domains       TenantDomain[]
+  subscriptions Subscription[]
+  invoices      Invoice[]
+  payments      PaymentLog[]
+  projects      Project[]
+  tickets       Ticket[]
+  hosting       HostingAccount[]
+  vaultSecrets  VaultSecret[]
+  enquiries     Enquiry[]
+  sitePages     SitePage[]
+  mediaAssets   MediaAsset[]
+  analyticsEvents AnalyticsEvent[]
+  provisioningOps ProvisioningOperation[]
+  operations      AuditLog[]
+}
+
+model TenantMember {
   id        String   @id @default(cuid())
-  title     String
-  content   String?
-  published Boolean  @default(false)
-  authorId  String
+  tenantId  String
+  userId    String
+  // OWNER | ADMIN | EDITOR | VIEWER
+  role      String   @default("VIEWER")
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+}
+
+// Platform module catalog entitlement override per tenant.
+// moduleId ∈ platform-identity, commerce, analytics, audit, notifications,
+// contacts-crm, website-content, forms-leads, church-ministry,
+// education-ums, media-storage
+model ModuleEntitlement {
+  id       String  @id @default(cuid())
+  tenantId String
+  moduleId String
+  enabled  Boolean @default(false)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, moduleId])
+}
+
+model TenantDomain {
+  id                String   @id @default(cuid())
+  tenantId          String
+  hostname          String   @unique
+  verified          Boolean  @default(false)
+  verificationToken String?
+  // ACTIVE | DISABLED
+  status            String   @default("ACTIVE")
+  createdAt         DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Commerce — plans, offerings, subscriptions, invoices, payments
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Recurring plans (HOSTING family + CARE retainers)
+model Plan {
+  id               String  @id @default(cuid())
+  name             String  @unique
+  // HOSTING | CARE
+  family           String  @default("HOSTING")
+  tier             String  @default("STARTER")
+  priceMonthly     Float
+  priceAnnual      Float
+  priceMonthlyKes  Float
+  priceAnnualKes   Float
+  uptimeSla        String  @default("99.9%")
+  p1ResponseMinutes Int   @default(60)
+  p2ResponseMinutes Int   @default(240)
+  p3ResponseMinutes Int   @default(1440)
+  maxBackupRetention Int  @default(30)
+  hasMaintenance   Boolean @default(false)
+  hasSecurityMgmt  Boolean @default(false)
+  hasPerformanceOpt Boolean @default(false)
+  hasUnlimitedUpdates Boolean @default(false)
+  hasDedicatedAM   Boolean @default(false)
+  active           Boolean @default(true)
+
+  subscriptions Subscription[]
+}
+
+// Sellable catalogue entries (website packages, ecommerce packages, custom
+// systems, hosting plans, care retainers, add-ons). Prices in KES and USD.
+model Offering {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  // WEBSITE | ECOMMERCE | CUSTOM_SYSTEM | HOSTING | CARE | ADDON
+  family      String
+  tagline     String
+  description String
+  features    String  @default("[]") // JSON array of included features
+  priceKes    Float?
+  priceUsd    Float?
+  // one-time | month | year | quote
+  billingPeriod String @default("one-time")
+  popular     Boolean @default(false)
+  active      Boolean @default(true)
+  sortOrder   Int     @default(0)
+}
+
+model Subscription {
+  id            String   @id @default(cuid())
+  tenantId      String
+  planId        String
+  // TRIAL | ACTIVE | PAST_DUE | SUSPENDED | CANCELLED
+  status        String   @default("TRIAL")
+  // MONTHLY | ANNUAL
+  billingCycle  String   @default("MONTHLY")
+  // MPESA | CARD | BANK_TRANSFER
+  provider      String   @default("MPESA")
+  amount        Float
+  currency      String   @default("KES")
+  startDate     DateTime @default(now())
+  renewalDate   DateTime
+  currentPeriodEnd DateTime?
+  gracePeriodEnd DateTime?
+  dunningAttempts Int    @default(0)
+  cancelledAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan     Plan      @relation(fields: [planId], references: [id])
+  invoices Invoice[]
+
+  @@index([tenantId])
+}
+
+model Invoice {
+  id             String    @id @default(cuid())
+  tenantId       String
+  subscriptionId String?
+  number         String    @unique
+  amount         Float
+  currency       String    @default("KES")
+  // DRAFT | SENT | PAID | OVERDUE | CANCELLED
+  status         String    @default("DRAFT")
+  dueDate        DateTime
+  paidAt         DateTime?
+  lineItems      String    @default("[]") // JSON array
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+  payments     PaymentLog[]
+
+  @@index([tenantId])
+}
+
+model PaymentLog {
+  id             String   @id @default(cuid())
+  idempotencyKey String   @unique
+  tenantId       String
+  invoiceId      String?
+  // MPESA | CARD | BANK_TRANSFER | MANUAL
+  provider       String
+  method         String
+  amount         Float
+  currency       String  @default("KES")
+  // PENDING | PROCESSING | SUCCESS | FAILED | REFUNDED
+  status         String  @default("PENDING")
+  reference       String?
+  errorMessage    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice Invoice? @relation(fields: [invoiceId], references: [id])
+
+  @@index([tenantId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Delivery — projects, hosting, backups
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Project {
+  id            String   @id @default(cuid())
+  tenantId      String
+  name          String
+  description   String?
+  // PLANNING | IN_PROGRESS | REVIEW | COMPLETED | ON_HOLD
+  status        String   @default("PLANNING")
+  completionPct Int      @default(0)
+  startDate     DateTime @default(now())
+  dueDate       DateTime?
+  completedAt   DateTime?
+  stagingUrl    String?
+  productionUrl String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tasks  ProjectTask[]
+
+  @@index([tenantId])
+}
+
+model ProjectTask {
+  id          String    @id @default(cuid())
+  projectId   String
+  title       String
+  // TODO | IN_PROGRESS | DONE | BLOCKED
+  status      String    @default("TODO")
+  // LOW | MEDIUM | HIGH | CRITICAL
+  priority    String    @default("MEDIUM")
+  dueDate     DateTime?
+  completedAt DateTime?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model HostingAccount {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  domain             String   @unique
+  server             String
+  plan               String
+  // PROVISIONING | ACTIVE | SUSPENDED | MIGRATING | DECOMMISSIONED
+  status             String   @default("PROVISIONING")
+  deploymentProvider String   @default("dokploy")
+  providerWorkloadId String?
+  sslExpiry          DateTime?
+  sslIssuer          String?
+  diskUsageMb        Int      @default(0)
+  diskQuotaMb        Int      @default(10240)
+  bandwidthGb        Float    @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  backups Backup[]
+
+  @@index([tenantId])
+}
+
+model Backup {
+  id              String    @id @default(cuid())
+  hostingAccountId String
+  // DAILY_INCREMENTAL | WEEKLY_FULL | MONTHLY_ARCHIVE | MANUAL
+  type            String    @default("WEEKLY_FULL")
+  // PENDING | IN_PROGRESS | COMPLETED | FAILED | VERIFIED
+  status          String    @default("PENDING")
+  sizeMb          Float?
+  storagePath     String?
+  checksum        String?
+  verifiedAt      DateTime?
+  expiresAt       DateTime?
+  errorMessage    String?
+  createdAt       DateTime  @default(now())
+
+  hostingAccount HostingAccount @relation(fields: [hostingAccountId], references: [id], onDelete: Cascade)
+
+  @@index([hostingAccountId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Support & operations
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Ticket {
+  id          String    @id @default(cuid())
+  tenantId    String
+  subject     String
+  // HOSTING | DEVELOPMENT | MAINTENANCE | SECURITY | BILLING | PERFORMANCE | OTHER
+  category    String    @default("OTHER")
+  // P1 | P2 | P3 | P4
+  priority    String    @default("P3")
+  // OPEN | IN_PROGRESS | PENDING_CLIENT | RESOLVED | CLOSED
+  status      String    @default("OPEN")
+  assignedTo   String?
+  slaBreached Boolean   @default(false)
+  resolvedAt  DateTime?
+  closedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  comments TicketComment[]
+
+  @@index([tenantId])
+}
+
+model TicketComment {
+  id         String   @id @default(cuid())
+  ticketId   String
+  authorName String
+  authorRole String   @default("client")
+  body       String
+  internal   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  userId       String?
+  tenantId     String?
+  actorName    String
+  action       String
+  resourceType String
+  resourceId   String?
+  description  String
+  metadata     String?  // JSON
+  ip           String?
+  createdAt    DateTime @default(now())
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  // INVOICE_DUE | TICKET_UPDATE | RENEWAL_REMINDER | SECURITY_ALERT | SYSTEM | PROVISIONING
+  type      String   @default("SYSTEM")
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  actionUrl String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// AES-256-GCM encrypted client credential vault
+model VaultSecret {
+  id         String   @id @default(cuid())
+  tenantId   String
+  label      String
+  // DOMAIN_REGISTRAR | HOSTING_SSH | API_KEY | PAYMENT_GATEWAY | DATABASE | CMS_ADMIN | OTHER
+  category   String   @default("OTHER")
+  username   String?
+  encryptedValue String
+  iv         String
+  authTag    String
+  maskedHint String
+  lastRevealedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Growth — leads (public pipeline), client site content/media/analytics/enquiries
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Lead {
+  id             String   @id @default(cuid())
+  name           String
+  email          String
+  company        String?
+  phone          String?
+  country        String   @default("Kenya")
+  serviceInterest String
+  budgetKes      Float?
+  message        String?
+  source         String   @default("web")
+  // NEW | CONTACTED | QUALIFIED | PROPOSAL | WON | LOST
+  status         String   @default("NEW")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// Simplified provisioning saga (platform commercial-provisioning projection)
+model ProvisioningOperation {
+  id            String   @id @default(cuid())
+  tenantId      String?
+  offerCode     String
+  externalOrder String   @unique
+  // PENDING | VALIDATING | PROVISIONING_TENANT | CONFIGURING_INSTALLATION |
+  // BINDING_DOMAIN | PROVISIONING_HOSTING | VERIFYING | READY | FAILED | COMPENSATED
+  status        String   @default("PENDING")
+  currentStep   String?
+  requestedDomain String?
+  fingerprint   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+}
+
+// Lightweight CMS for client microsites
+model SitePage {
+  id          String   @id @default(cuid())
+  tenantId    String
+  key         String
+  title       String
+  content     String   @default("{}") // JSON blocks
+  // DRAFT | PUBLISHED
+  status      String   @default("DRAFT")
+  publishedAt DateTime?
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+}
+
+model MediaAsset {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  // IMAGE | DOCUMENT | VIDEO
+  kind      String   @default("IMAGE")
+  sizeKb    Int      @default(0)
+  url       String
+  altText   String?
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  tenantId  String
+  // PAGE_VIEW | CLICK | FORM_SUBMIT
+  type      String
+  path      String
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+// Client-site enquiries inbox (forms-leads module)
+model Enquiry {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String
+  phone     String?
+  subject   String
+  message   String
+  // NEW | READ | REPLIED | ARCHIVED
+  status    String   @default("NEW")
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
 }

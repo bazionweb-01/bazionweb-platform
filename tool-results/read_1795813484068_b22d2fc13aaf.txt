@@ -1,0 +1,763 @@
+     1→"use client";
+     2→
+     3→import { useState, type FormEvent } from "react";
+     4→import { useRouter } from "next/navigation";
+     5→import { assertOk, pulse } from "@bazion/ui";
+     6→
+     7→type PackageTemplateItem = {
+     8→  id: string;
+     9→  version?: string;
+    10→  name: string;
+    11→  tagline: string;
+    12→  defaultPalette: string;
+    13→  features: string[];
+    14→};
+    15→
+    16→type PackageCatalogItem = {
+    17→  packageId: string;
+    18→  name: string;
+    19→  category: string;
+    20→  tagline: string;
+    21→  description: string;
+    22→  defaultPalette: string;
+    23→  assignableModules: string[];
+    24→  templates: PackageTemplateItem[];
+    25→};
+    26→
+    27→type PaletteOption = {
+    28→  id: string;
+    29→  name: string;
+    30→  primaryColor: string;
+    31→  secondaryColor: string;
+    32→  accentColor: string;
+    33→};
+    34→
+    35→type WhiteLabelVariable = {
+    36→  variable: string;
+    37→  category: "identity" | "theme" | "contact" | "payment" | "social";
+    38→  detectedLiteral: string;
+    39→  replacementPreview: string;
+    40→};
+    41→
+    42→type ByowBlueprint = {
+    43→  deploymentMode: string;
+    44→  packageId?: string;
+    45→  framework: string;
+    46→  composePath: string;
+    47→  internalPort: number;
+    48→  healthcheckPath: string;
+    49→  composeYaml: string;
+    50→  envOverrides: Record<string, string>;
+    51→};
+    52→
+    53→export type TenantWebsiteOnboardingData = {
+    54→  tenant: { id: string; slug: string; name: string; status: string };
+    55→  packages?: PackageCatalogItem[];
+    56→  palettes?: PaletteOption[];
+    57→  currentProfile: {
+    58→    ministryName: string;
+    59→    description: string | null;
+    60→    address: string | null;
+    61→    email: string | null;
+    62→    updatedAt: string | null;
+    63→  } | null;
+    64→  activePackageConfig?: {
+    65→    packageId?: string;
+    66→    templateId?: string;
+    67→    paletteId?: string;
+    68→    organization?: { name?: string; tagline?: string };
+    69→    contact?: { email?: string; address?: string };
+    70→    payment?: { mpesaPaybill?: string; accountNo?: string };
+    71→  } | null;
+    72→  templateRelease?: {
+    73→    templateId: string;
+    74→    configuredVersion: string;
+    75→    currentVersion: string;
+    76→    updateMode: "automatic" | "pinned";
+    77→  } | null;
+    78→  hasStoredSiteSettings: boolean;
+    79→  latestPublishedVersion: {
+    80→    versionNumber: number;
+    81→    publishedAt: string | null;
+    82→    note: string | null;
+    83→  } | null;
+    84→  byowBlueprint: ByowBlueprint | null;
+    85→};
+    86→
+    87→const fallbackPackages: PackageCatalogItem[] = [
+    88→  {
+    89→    packageId: "sme-website",
+    90→    name: "SME & Business Website",
+    91→    category: "Commercial",
+    92→    tagline: "Multi-page business site & lead capture",
+    93→    description: "",
+    94→    defaultPalette: "corporate-slate",
+    95→    assignableModules: ["forms-leads", "media-storage", "analytics"],
+    96→    templates: [
+    97→      {
+    98→        id: "sme-corporate-authority",
+    99→        name: "Corporate & Authority Showcase",
+   100→        tagline: "Executive hero & services",
+   101→        defaultPalette: "corporate-slate",
+   102→        features: [],
+   103→      },
+   104→      {
+   105→        id: "sme-local-services",
+   106→        name: "Local Service Business & Trades",
+   107→        tagline: "High-converting local services & FAQ",
+   108→        defaultPalette: "emerald-growth",
+   109→        features: [],
+   110→      },
+   111→    ],
+   112→  },
+   113→  {
+   114→    packageId: "ecommerce",
+   115→    name: "E-Commerce Storefront",
+   116→    category: "Retail & D2C",
+   117→    tagline: "Product catalogue, cart & M-Pesa/card checkout",
+   118→    description: "",
+   119→    defaultPalette: "emerald-growth",
+   120→    assignableModules: ["commerce", "media-storage", "analytics", "notifications"],
+   121→    templates: [
+   122→      {
+   123→        id: "ecommerce-modern-retail",
+   124→        name: "Modern Online Storefront",
+   125→        tagline: "Featured collections & checkout",
+   126→        defaultPalette: "emerald-growth",
+   127→        features: [],
+   128→      },
+   129→    ],
+   130→  },
+   131→  {
+   132→    packageId: "church-ministry",
+   133→    name: "Church & Ministry Platform",
+   134→    category: "Faith & Community",
+   135→    tagline: "Sermons, events, leadership cards & giving",
+   136→    description: "",
+   137→    defaultPalette: "maroon-gold",
+   138→    assignableModules: ["church-ministry", "media-storage", "analytics"],
+   139→    templates: [
+   140→      {
+   141→        id: "gmfc-revival-signature",
+   142→        name: "GMFC Revival & Apostolic Signature",
+   143→        tagline: "Editorial church layout",
+   144→        defaultPalette: "maroon-gold",
+   145→        features: [],
+   146→      },
+   147→    ],
+   148→  },
+   149→];
+   150→
+   151→const fallbackPalettes: PaletteOption[] = [
+   152→  { id: "corporate-slate", name: "Corporate Slate & Indigo", primaryColor: "#1E293B", secondaryColor: "#334155", accentColor: "#0F766E" },
+   153→  { id: "emerald-growth", name: "Emerald Commerce & Amber", primaryColor: "#065F46", secondaryColor: "#047857", accentColor: "#92400E" },
+   154→  { id: "medical-teal", name: "Clinical Teal & Cobalt", primaryColor: "#115E59", secondaryColor: "#0F766E", accentColor: "#1D4ED8" },
+   155→  { id: "maroon-gold", name: "Heritage Maroon & Gold", primaryColor: "#4A1110", secondaryColor: "#6B1A18", accentColor: "#B45E14" },
+   156→  { id: "forest-bronze", name: "Sanctuary Forest & Bronze", primaryColor: "#193A31", secondaryColor: "#315E50", accentColor: "#8B5B29" },
+   157→  { id: "royal-navy", name: "Royal Navy & Amber", primaryColor: "#0F2B48", secondaryColor: "#1E4976", accentColor: "#A16207" },
+   158→  { id: "living-waters", name: "Living Waters Teal & Ochre", primaryColor: "#0F4C5C", secondaryColor: "#136F63", accentColor: "#C25E00" },
+   159→  { id: "sanctuary-charcoal", name: "Minimal Charcoal & Burgundy", primaryColor: "#18181B", secondaryColor: "#3F3F46", accentColor: "#881337" },
+   160→];
+   161→
+   162→export function TenantWebsiteOnboardingPanel({
+   163→  tenantId,
+   164→  tenantName,
+   165→  tenantStatus,
+   166→  initial,
+   167→  status,
+   168→}: {
+   169→  tenantId: string;
+   170→  tenantName: string;
+   171→  tenantStatus: "provisioning" | "active" | "suspended" | "closed";
+   172→  initial: TenantWebsiteOnboardingData | null;
+   173→  status: number;
+   174→}) {
+   175→  const router = useRouter();
+   176→  const baseUrl = `/v1/admin/platform/tenants/${encodeURIComponent(tenantId)}/website-onboarding`;
+   177→  const packages = initial?.packages?.length ? initial.packages : fallbackPackages;
+   178→  const palettes = initial?.palettes?.length ? initial.palettes : fallbackPalettes;
+   179→
+   180→  const initialPackageId =
+   181→    initial?.activePackageConfig?.packageId ||
+   182→    (initial?.hasStoredSiteSettings ? "church-ministry" : packages[0]?.packageId || "sme-website");
+   183→  const initialPkg =
+   184→    packages.find((item) => item.packageId === initialPackageId) ?? packages[0]!;
+   185→  const initialTemplateId =
+   186→    initial?.activePackageConfig?.templateId || initialPkg.templates[0]?.id || "sme-corporate-authority";
+   187→
+   188→  const [activeTab, setActiveTab] = useState<"template" | "byow">("template");
+   189→  const [busy, setBusy] = useState(false);
+   190→  const [feedback, setFeedback] = useState("");
+   191→
+   192→  // Universal white-label template state
+   193→  const [packageId, setPackageId] = useState(initialPkg.packageId);
+   194→  const [templateId, setTemplateId] = useState(initialTemplateId);
+   195→  const [paletteId, setPaletteId] = useState(
+   196→    initial?.activePackageConfig?.paletteId || initialPkg.defaultPalette,
+   197→  );
+   198→  const [brandName, setBrandName] = useState(
+   199→    initial?.activePackageConfig?.organization?.name ||
+   200→      initial?.currentProfile?.ministryName ||
+   201→      tenantName,
+   202→  );
+   203→  const [tagline, setTagline] = useState(
+   204→    initial?.activePackageConfig?.organization?.tagline ||
+   205→      initial?.currentProfile?.description ||
+   206→      initialPkg.tagline,
+   207→  );
+   208→  const [email, setEmail] = useState(
+   209→    initial?.activePackageConfig?.contact?.email || initial?.currentProfile?.email || "",
+   210→  );
+   211→  const [phone, setPhone] = useState("");
+   212→  const [address, setAddress] = useState(
+   213→    initial?.activePackageConfig?.contact?.address || initial?.currentProfile?.address || "",
+   214→  );
+   215→  const [mpesaPaybill, setMpesaPaybill] = useState(
+   216→    initial?.activePackageConfig?.payment?.mpesaPaybill || "",
+   217→  );
+   218→  const [accountNo, setAccountNo] = useState(
+   219→    initial?.activePackageConfig?.payment?.accountNo || "",
+   220→  );
+   221→  const [includeStarterContent, setIncludeStarterContent] = useState(true);
+   222→
+   223→  // GitHub Repo / BYOW Importer state
+   224→  const [repoPackageMode, setRepoPackageMode] = useState<string>("auto");
+   225→  const [repoUrl, setRepoUrl] = useState("https://github.com/example/tenant-website");
+   226→  const [branch, setBranch] = useState("main");
+   227→  const [importMode, setImportMode] = useState<"whitelabel-storefront" | "byow-compose">(
+   228→    "whitelabel-storefront",
+   229→  );
+   230→  const [framework, setFramework] = useState<
+   231→    "nextjs" | "react-vite" | "astro" | "remix" | "wordpress" | "static" | "custom-docker"
+   232→  >("nextjs");
+   233→  const [primaryDomain, setPrimaryDomain] = useState("");
+   234→  const [configTs, setConfigTs] = useState("");
+   235→  const [tokensCss, setTokensCss] = useState("");
+   236→  const [applyToTenant, setApplyToTenant] = useState(true);
+   237→
+   238→  const [variables, setVariables] = useState<WhiteLabelVariable[]>([]);
+   239→  const [resolvedPkgBadge, setResolvedPkgBadge] = useState<string>(
+   240→    initial?.activePackageConfig?.packageId || "",
+   241→  );
+   242→  const [blueprint, setBlueprint] = useState<ByowBlueprint | null>(initial?.byowBlueprint ?? null);
+   243→
+   244→  const activePackage = packages.find((p) => p.packageId === packageId) ?? packages[0]!;
+   245→
+   246→  function handlePackageChange(nextPkgId: string) {
+   247→    setPackageId(nextPkgId);
+   248→    const nextPkg = packages.find((p) => p.packageId === nextPkgId);
+   249→    if (nextPkg) {
+   250→      const firstTpl = nextPkg.templates[0];
+   251→      if (firstTpl) {
+   252→        setTemplateId(firstTpl.id);
+   253→        setPaletteId(firstTpl.defaultPalette);
+   254→      } else {
+   255→        setPaletteId(nextPkg.defaultPalette);
+   256→      }
+   257→      setTagline(nextPkg.tagline);
+   258→    }
+   259→  }
+   260→
+   261→  function handleTemplateChange(nextTplId: string) {
+   262→    setTemplateId(nextTplId);
+   263→    const tpl = activePackage.templates.find((t) => t.id === nextTplId);
+   264→    if (tpl) {
+   265→      setPaletteId(tpl.defaultPalette);
+   266→    }
+   267→  }
+   268→
+   269→  async function handleApplyTemplate(event: FormEvent<HTMLFormElement>) {
+   270→    event.preventDefault();
+   271→    if (busy || tenantStatus === "closed") return;
+   272→    setBusy(true);
+   273→    setFeedback("");
+   274→
+   275→    try {
+   276→      const result = await pulse.track<{
+   277→        packageId: string;
+   278→        packageName: string;
+   279→        versionNumber?: number | null;
+   280→      }>(
+   281→        async () => {
+   282→          const response = await fetch(`${baseUrl}/apply-template`, {
+   283→            method: "POST",
+   284→            credentials: "include",
+   285→            headers: { "content-type": "application/json" },
+   286→            body: JSON.stringify({
+   287→              packageId,
+   288→              templateId,
+   289→              paletteId,
+   290→              brandName: brandName.trim() || tenantName,
+   291→              tagline: tagline.trim() || undefined,
+   292→              includeStarterContent,
+   293→              contact: {
+   294→                ...(email.trim() ? { email: email.trim() } : {}),
+   295→                ...(phone.trim().length >= 7 ? { phones: [phone.trim()] } : {}),
+   296→                ...(address.trim() ? { address: address.trim() } : {}),
+   297→              },
+   298→              payment: {
+   299→                ...(mpesaPaybill.trim() ? { mpesaPaybill: mpesaPaybill.trim() } : {}),
+   300→                ...(accountNo.trim() ? { accountNo: accountNo.trim() } : {}),
+   301→              },
+   302→            }),
+   303→          });
+   304→          await assertOk(response);
+   305→          return response.json() as Promise<{
+   306→            packageId: string;
+   307→            packageName: string;
+   308→            versionNumber?: number | null;
+   309→          }>;
+   310→        },
+   311→        {
+   312→          title: `White-labeling ${activePackage.name}`,
+   313→          pendingDetail: `Applying "${templateId}" for ${brandName || tenantName}…`,
+   314→          successTitle: (res) =>
+   315→            res.versionNumber
+   316→              ? `${res.packageName} published (v${res.versionNumber})`
+   317→              : `${res.packageName} white-labeled`,
+   318→          group: `website-template:${tenantId}`,
+   319→        },
+   320→      );
+   321→      setResolvedPkgBadge(result.packageId);
+   322→      setFeedback(
+   323→        `Applied "${templateId}" under package "${result.packageName}" cleanly${result.versionNumber ? ` (published version v${result.versionNumber})` : ""}.`,
+   324→      );
+   325→      router.refresh();
+   326→    } catch (error) {
+   327→      setFeedback(error instanceof Error ? error.message : "Failed to apply package template.");
+   328→    } finally {
+   329→      setBusy(false);
+   330→    }
+   331→  }
+   332→
+   333→  async function handleImportRepo(event: FormEvent<HTMLFormElement>) {
+   334→    event.preventDefault();
+   335→    if (busy || tenantStatus === "closed") return;
+   336→    setBusy(true);
+   337→    setFeedback("");
+   338→
+   339→    try {
+   340→      const result = await pulse.track<{
+   341→        packageId: string;
+   342→        detectedFramework: string;
+   343→        whiteLabelVariables: WhiteLabelVariable[];
+   344→        byowCompose: ByowBlueprint;
+   345→        versionNumber: number | null;
+   346→      }>(
+   347→        async () => {
+   348→          const response = await fetch(`${baseUrl}/import-repo`, {
+   349→            method: "POST",
+   350→            credentials: "include",
+   351→            headers: { "content-type": "application/json" },
+   352→            body: JSON.stringify({
+   353→              repoUrl: repoUrl.trim(),
+   354→              branch: branch.trim() || "main",
+   355→              packageId: repoPackageMode,
+   356→              mode: importMode,
+   357→              framework,
+   358→              applyToTenant,
+   359→              ...(primaryDomain.trim() ? { primaryDomain: primaryDomain.trim() } : {}),
+   360→              ...(configTs.trim() ? { configTs } : {}),
+   361→              ...(tokensCss.trim() ? { tokensCss } : {}),
+   362→              brandOverrides: {
+   363→                brandName: brandName.trim() || tenantName,
+   364→                tagline: tagline.trim() || undefined,
+   365→                includeStarterContent,
+   366→                contact: {
+   367→                  ...(email.trim() ? { email: email.trim() } : {}),
+   368→                  ...(phone.trim().length >= 7 ? { phones: [phone.trim()] } : {}),
+   369→                  ...(address.trim() ? { address: address.trim() } : {}),
+   370→                },
+   371→                payment: {
+   372→                  ...(mpesaPaybill.trim() ? { mpesaPaybill: mpesaPaybill.trim() } : {}),
+   373→                  ...(accountNo.trim() ? { accountNo: accountNo.trim() } : {}),
+   374→                },
+   375→              },
+   376→            }),
+   377→          });
+   378→          await assertOk(response);
+   379→          return response.json() as Promise<{
+   380→            packageId: string;
+   381→            detectedFramework: string;
+   382→            whiteLabelVariables: WhiteLabelVariable[];
+   383→            byowCompose: ByowBlueprint;
+   384→            versionNumber: number | null;
+   385→          }>;
+   386→        },
+   387→        {
+   388→          title: "Importing & white-labeling repository",
+   389→          pendingDetail: `Scrubbing source brand literals from ${repoUrl}…`,
+   390→          successTitle: (res) => `White-labeled under ${res.packageId}`,
+   391→          group: `website-import:${tenantId}`,
+   392→        },
+   393→      );
+   394→      setVariables(result.whiteLabelVariables);
+   395→      setBlueprint(result.byowCompose);
+   396→      setResolvedPkgBadge(result.packageId);
+   397→      setFeedback(
+   398→        importMode === "whitelabel-storefront"
+   399→          ? `Resolved package "${result.packageId}", extracted ${result.whiteLabelVariables.length} brand variables, and saved white-labeled settings${result.versionNumber ? ` (v${result.versionNumber})` : ""}.`
+   400→          : `Generated dedicated BYOW Dokploy Compose blueprint for package "${result.packageId}" (${result.detectedFramework} -> ${result.byowCompose.composePath}).`,
+   401→      );
+   402→      router.refresh();
+   403→    } catch (error) {
+   404→      setFeedback(error instanceof Error ? error.message : "Failed to import repository.");
+   405→    } finally {
+   406→      setBusy(false);
+   407→    }
+   408→  }
+   409→
+   410→  return (
+   411→    <section className="panel website-onboarding-panel">
+   412→      <div className="website-onboarding-head">
+   413→        <div>
+   414→          <p className="eyebrow">UNIVERSAL PACKAGE WHITE-LABELING &amp; BYOW</p>
+   415→          <h2>Platform package templates &amp; custom website onboarding</h2>
+   416→          <p className="muted">
+   417→            Start from a Bazion package or bring a website repository. Set the tenant brand, then apply the setup that fits.
+   418→          </p>
+   419→        </div>
+   420→        <span className="count website-onboarding-status">
+   421→          {resolvedPkgBadge
+   422→            ? `PKG: ${resolvedPkgBadge.toUpperCase()}`
+   423→            : initial?.latestPublishedVersion
+   424→              ? `SITE v${initial.latestPublishedVersion.versionNumber}`
+   425→              : "READY"}
+   426→        </span>
+   427→      </div>
+   428→
+   429→      {status !== 200 && status !== 0 && (
+   430→        <p className="notice-inline">
+   431→          Could not preload existing website onboarding state (HTTP {status}); you can still apply any package template or import a repository below.
+   432→        </p>
+   433→      )}
+   434→
+   435→      <div className="website-onboarding-tabs" role="group" aria-label="Website onboarding method">
+   436→        <button
+   437→          type="button"
+   438→          aria-pressed={activeTab === "template"}
+   439→          className={`website-onboarding-tab${activeTab === "template" ? " is-active" : ""}`}
+   440→          onClick={() => setActiveTab("template")}
+   441→        >
+   442→          <span className="website-tab-step">01</span>
+   443→          <span className="website-tab-copy">
+   444→            <strong>Start from a package</strong>
+   445→            <small>Choose a ready-made site and brand it</small>
+   446→          </span>
+   447→        </button>
+   448→        <button
+   449→          type="button"
+   450→          aria-pressed={activeTab === "byow"}
+   451→          className={`website-onboarding-tab${activeTab === "byow" ? " is-active" : ""}`}
+   452→          onClick={() => setActiveTab("byow")}
+   453→        >
+   454→          <span className="website-tab-step">02</span>
+   455→          <span className="website-tab-copy">
+   456→            <strong>Bring a website repo</strong>
+   457→            <small>Import and configure a GitHub project</small>
+   458→          </span>
+   459→        </button>
+   460→      </div>
+   461→
+   462→      {activeTab === "template" ? (
+   463→        <div>
+   464→          <form onSubmit={handleApplyTemplate} className="website-onboarding-form">
+   465→            <fieldset className="website-onboarding-group">
+   466→              <legend>Package &amp; visual style</legend>
+   467→              <p className="website-group-hint">Choose the starting site, page layout, and color palette.</p>
+   468→              <div className="website-field-grid website-field-grid--three">
+   469→                <label className="website-field">
+   470→                  Platform solution package
+   471→                  <select value={packageId} onChange={(e) => handlePackageChange(e.target.value)}>
+   472→                    {packages.map((item) => (
+   473→                      <option key={item.packageId} value={item.packageId}>
+   474→                        {item.name} ({item.category})
+   475→                      </option>
+   476→                    ))}
+   477→                  </select>
+   478→                </label>
+   479→
+   480→                <label className="website-field">
+   481→                  Website template
+   482→                  <select value={templateId} onChange={(e) => handleTemplateChange(e.target.value)}>
+   483→                    {activePackage.templates.map((item) => (
+   484→                      <option key={item.id} value={item.id}>
+   485→                        {item.name}{item.version ? ` (v${item.version})` : ""}
+   486→                      </option>
+   487→                    ))}
+   488→                  </select>
+   489→                </label>
+   490→
+   491→                <label className="website-field">
+   492→                  Brand palette
+   493→                  <select value={paletteId} onChange={(e) => setPaletteId(e.target.value)}>
+   494→                    {palettes.map((item) => (
+   495→                      <option key={item.id} value={item.id}>{item.name}</option>
+   496→                    ))}
+   497→                  </select>
+   498→                </label>
+   499→              </div>
+   500→              {initial?.templateRelease && (
+   501→                <div className="notice-inline" role="status" style={{ marginTop: 10 }}>
+   502→                  {initial.templateRelease.updateMode === "automatic"
+   503→                    ? `Shared template v${initial.templateRelease.currentVersion} is active for this tenant. Stored baseline: v${initial.templateRelease.configuredVersion}; tenant overrides remain isolated.`
+   504→                    : `This website is pinned to v${initial.templateRelease.configuredVersion}; shared template releases do not change its snapshot.`}
+   505→                </div>
+   506→              )}
+   507→            </fieldset>
+   508→
+   509→            <fieldset className="website-onboarding-group">
+   510→              <legend>Brand identity</legend>
+   511→              <p className="website-group-hint">These details replace the starter brand across the tenant website.</p>
+   512→              <div className="website-field-grid">
+   513→                <label className="website-field">
+   514→                  Brand or organization name
+   515→                  <input type="text" value={brandName} onChange={(e) => setBrandName(e.target.value)} required />
+   516→                </label>
+   517→
+   518→                <label className="website-field">
+   519→                  Tagline or positioning statement
+   520→                  <input type="text" value={tagline} onChange={(e) => setTagline(e.target.value)} />
+   521→                </label>
+   522→              </div>
+   523→            </fieldset>
+   524→
+   525→            <details className="website-advanced-options website-optional-details">
+   526→              <summary>
+   527→                <span><strong>Contact and payment details</strong><small>Optional email, phone, address, and M-Pesa info</small></span>
+   528→                <span className="website-advanced-indicator">Add details</span>
+   529→              </summary>
+   530→              <div className="website-optional-grid">
+   531→                <div className="website-optional-group">
+   532→                  <h3>Contact</h3>
+   533→                  <div className="website-field-grid">
+   534→                    <label className="website-field">
+   535→                      Contact email
+   536→                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="hello@company.example" />
+   537→                    </label>
+   538→                    <label className="website-field">
+   539→                      Primary phone
+   540→                      <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 700 000000" />
+   541→                    </label>
+   542→                    <label className="website-field website-field--wide">
+   543→                      Location or HQ address
+   544→                      <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="City / Road / Suite" />
+   545→                    </label>
+   546→                  </div>
+   547→                </div>
+   548→                <div className="website-optional-group">
+   549→                  <h3>Payments</h3>
+   550→                  <div className="website-field-grid">
+   551→                    <label className="website-field">
+   552→                      M-Pesa Paybill
+   553→                      <input type="text" value={mpesaPaybill} onChange={(e) => setMpesaPaybill(e.target.value)} placeholder="e.g. 522522" />
+   554→                    </label>
+   555→                    <label className="website-field">
+   556→                      Account or payment reference
+   557→                      <input type="text" value={accountNo} onChange={(e) => setAccountNo(e.target.value)} placeholder="e.g. INVOICE or TITHE" />
+   558→                    </label>
+   559→                  </div>
+   560→                </div>
+   561→              </div>
+   562→            </details>
+   563→
+   564→            <div className="website-module-summary">
+   565→              <div>
+   566→                <strong>Included modules</strong>
+   567→                <p>Automatically enabled for {activePackage.name}.</p>
+   568→              </div>
+   569→              <div className="website-module-chips">
+   570→                {activePackage.assignableModules.map((module) => (
+   571→                  <span key={module}>{module}</span>
+   572→                ))}
+   573→              </div>
+   574→            </div>
+   575→
+   576→            <label className="website-starter-option">
+   577→              <input
+   578→                type="checkbox"
+   579→                checked={includeStarterContent}
+   580→                onChange={(e) => setIncludeStarterContent(e.target.checked)}
+   581→              />
+   582→              <span>
+   583→                <strong>Include starter content</strong>
+   584→                <small>Add sample pages, copy, and offerings with the tenant’s brand applied.</small>
+   585→              </span>
+   586→            </label>
+   587→
+   588→            <div className="website-form-footer">
+   589→              <p>Review the package and brand details before applying them to this tenant.</p>
+   590→              <button type="submit" className="primary website-onboarding-submit" disabled={busy || tenantStatus === "closed"}>
+   591→                {busy ? "White-labeling package…" : `Apply ${activePackage.name} Template`}
+   592→              </button>
+   593→            </div>
+   594→          </form>
+   595→        </div>
+   596→      ) : (
+   597→        <div>
+   598→          <form onSubmit={handleImportRepo} className="website-onboarding-form">
+   599→            <fieldset className="website-onboarding-group">
+   600→              <legend>Source repository</legend>
+   601→              <p className="website-group-hint">Connect the public GitHub repository and branch that contain the website.</p>
+   602→              <div className="website-field-grid">
+   603→                <label className="website-field">
+   604→                  GitHub repository URL
+   605→                  <input type="url" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="https://github.com/org/website-repo" required />
+   606→                </label>
+   607→
+   608→                <label className="website-field">
+   609→                  Branch
+   610→                  <input type="text" value={branch} onChange={(e) => setBranch(e.target.value)} required />
+   611→                </label>
+   612→              </div>
+   613→            </fieldset>
+   614→
+   615→            <fieldset className="website-onboarding-group">
+   616→              <legend>Import settings</legend>
+   617→              <p className="website-group-hint">Choose how the repo should be prepared and hosted for this tenant.</p>
+   618→              <div className="website-field-grid website-field-grid--three">
+   619→                <label className="website-field">
+   620→                  Target platform package
+   621→                  <select value={repoPackageMode} onChange={(e) => setRepoPackageMode(e.target.value)}>
+   622→                    <option value="auto">Auto-detect from repository</option>
+   623→                    {packages.map((item) => (
+   624→                      <option key={item.packageId} value={item.packageId}>{item.name}</option>
+   625→                    ))}
+   626→                  </select>
+   627→                </label>
+   628→
+   629→                <label className="website-field">
+   630→                  Onboarding mode
+   631→                  <select value={importMode} onChange={(e) => setImportMode(e.target.value as "whitelabel-storefront" | "byow-compose")}>
+   632→                    <option value="whitelabel-storefront">Shared platform package</option>
+   633→                    <option value="byow-compose">Dedicated website deployment</option>
+   634→                  </select>
+   635→                </label>
+   636→
+   637→                <label className="website-field">
+   638→                  Source framework
+   639→                  <select
+   640→                    value={framework}
+   641→                    onChange={(e) => setFramework(e.target.value as "nextjs" | "react-vite" | "astro" | "remix" | "wordpress" | "static" | "custom-docker")}
+   642→                  >
+   643→                    <option value="nextjs">Next.js</option>
+   644→                    <option value="react-vite">React / Vite</option>
+   645→                    <option value="astro">Astro</option>
+   646→                    <option value="remix">Remix</option>
+   647→                    <option value="wordpress">WordPress container</option>
+   648→                    <option value="static">Static Nginx site</option>
+   649→                    <option value="custom-docker">Custom Dockerfile</option>
+   650→                  </select>
+   651→                </label>
+   652→
+   653→                <label className="website-field">
+   654→                  Target brand name
+   655→                  <input type="text" value={brandName} onChange={(e) => setBrandName(e.target.value)} required />
+   656→                </label>
+   657→
+   658→                <label className="website-field">
+   659→                  Target primary domain <span className="website-optional">Optional</span>
+   660→                  <input type="text" value={primaryDomain} onChange={(e) => setPrimaryDomain(e.target.value)} placeholder="app.company.com" />
+   661→                </label>
+   662→              </div>
+   663→            </fieldset>
+   664→
+   665→            <details className="website-advanced-options">
+   666→              <summary>
+   667→                <span><strong>Advanced source overrides</strong><small>Optional config and style files</small></span>
+   668→                <span className="website-advanced-indicator">Show</span>
+   669→              </summary>
+   670→              <div className="website-field-grid">
+   671→                <label className="website-field">
+   672→                  Source config override <span className="website-optional">config.ts / site.ts</span>
+   673→                  <textarea rows={5} value={configTs} onChange={(e) => setConfigTs(e.target.value)} placeholder='export const SITE_CONFIG = { companyName: "...", email: "..." }' />
+   674→                </label>
+   675→
+   676→                <label className="website-field">
+   677→                  Source style override <span className="website-optional">tokens.css / globals.css</span>
+   678→                  <textarea rows={5} value={tokensCss} onChange={(e) => setTokensCss(e.target.value)} placeholder=":root { --color-primary: #1E293B; --color-accent: #0F766E; }" />
+   679→                </label>
+   680→              </div>
+   681→            </details>
+   682→
+   683→            <label className="website-starter-option">
+   684→              <input type="checkbox" checked={applyToTenant} onChange={(e) => setApplyToTenant(e.target.checked)} />
+   685→              <span>
+   686→                <strong>Save settings to this tenant</strong>
+   687→                <small>Store the white-label package settings or generated deployment blueprint in the workspace.</small>
+   688→              </span>
+   689→            </label>
+   690→
+   691→            <div className="website-form-footer">
+   692→              <p>The repository is analyzed before the tenant setup is saved.</p>
+   693→              <button type="submit" className="primary website-onboarding-submit" disabled={busy || tenantStatus === "closed"}>
+   694→                {busy ? "Analyzing & white-labeling…" : "Import repository and prepare site"}
+   695→              </button>
+   696→            </div>
+   697→          </form>
+   698→        </div>
+   699→      )}
+   700→
+   701→      {feedback && (
+   702→        <p className="feedback website-onboarding-feedback" role="status">
+   703→          {feedback}
+   704→        </p>
+   705→      )}
+   706→
+   707→      {variables.length > 0 && (
+   708→        <div className="website-onboarding-result">
+   709→          <div className="panel-head">
+   710→            <div>
+   711→              <p className="eyebrow">WHITE-LABEL EXTRACTION</p>
+   712→              <h3>Detected source literals → tenant variables</h3>
+   713→            </div>
+   714→            <span className="count">{variables.length} VARIABLES</span>
+   715→          </div>
+   716→          <div className="table-wrap">
+   717→            <table>
+   718→              <thead>
+   719→                <tr>
+   720→                  <th>VARIABLE PATH</th>
+   721→                  <th>CATEGORY</th>
+   722→                  <th>DETECTED SOURCE LITERAL</th>
+   723→                  <th>TARGET TENANT VALUE</th>
+   724→                </tr>
+   725→              </thead>
+   726→              <tbody>
+   727→                {variables.map((item) => (
+   728→                  <tr key={`${item.variable}:${item.detectedLiteral}`}>
+   729→                    <td>
+   730→                      <code>{item.variable}</code>
+   731→                    </td>
+   732→                    <td>{item.category}</td>
+   733→                    <td>{item.detectedLiteral}</td>
+   734→                    <td>{item.replacementPreview}</td>
+   735→                  </tr>
+   736→                ))}
+   737→              </tbody>
+   738→            </table>
+   739→          </div>
+   740→        </div>
+   741→      )}
+   742→
+   743→      {blueprint && (
+   744→        <div className="website-onboarding-result">
+   745→          <div className="panel-head">
+   746→            <div>
+   747→              <p className="eyebrow">
+   748→                DOKPLOY BYOW COMPOSE BLUEPRINT
+   749→                {blueprint.packageId ? ` · ${blueprint.packageId.toUpperCase()}` : ""}
+   750→              </p>
+   751→              <h3>{blueprint.composePath}</h3>
+   752→            </div>
+   753→            <span className="count">PORT {blueprint.internalPort}</span>
+   754→          </div>
+   755→          <pre className="website-blueprint-preview">
+   756→            {blueprint.composeYaml}
+   757→          </pre>
+   758→        </div>
+   759→      )}
+   760→    </section>
+   761→  );
+   762→}
+   763→

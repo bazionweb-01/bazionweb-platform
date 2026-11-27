@@ -1,0 +1,2002 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useState } from "react";
+     4→import { pulse } from "@bazion/ui";
+     5→import type { Tenant } from "@/lib/platform";
+     6→
+     7→interface OutboxItem {
+     8→  id: string;
+     9→  tenantId: string | null;
+    10→  tenantName: string | null;
+    11→  channel: string;
+    12→  idempotencyKey: string;
+    13→  status: string;
+    14→  attempts: number;
+    15→  maxAttempts: number;
+    16→  availableAt: string;
+    17→  lockedAt: string | null;
+    18→  sentAt: string | null;
+    19→  lastErrorCode: string | null;
+    20→  createdAt: string;
+    21→  updatedAt: string;
+    22→  recipient: string;
+    23→  subject: string | null;
+    24→  template: string;
+    25→  variables: Record<string, unknown>;
+    26→}
+    27→
+    28→interface PaymentItem {
+    29→  id: string;
+    30→  source: "church_donation" | "commerce_order";
+    31→  tenantId: string;
+    32→  tenantName: string | null;
+    33→  referenceId: string;
+    34→  orderNumber?: string | null;
+    35→  provider: string;
+    36→  providerReference: string | null;
+    37→  checkoutRequestId: string | null;
+    38→  merchantRequestId: string | null;
+    39→  amountMinor: number;
+    40→  currency: string;
+    41→  status: string;
+    42→  verifiedAt: string | null;
+    43→  rawCallback: any;
+    44→  createdAt: string;
+    45→  customerName: string | null;
+    46→  customerContact: string | null;
+    47→}
+    48→
+    49→interface DomainItem {
+    50→  id: string;
+    51→  tenant_id: string;
+    52→  tenant_name: string;
+    53→  tenant_slug: string;
+    54→  hostname: string;
+    55→  status: string;
+    56→  verification_token_hash: string | null;
+    57→  verified_at: string | null;
+    58→  created_at: string;
+    59→}
+    60→
+    61→interface UserItem {
+    62→  id: string;
+    63→  email: string;
+    64→  name: string;
+    65→  emailVerified: boolean;
+    66→  createdAt: string;
+    67→  memberships: Array<{
+    68→    organizationId: string;
+    69→    organizationName: string;
+    70→    organizationSlug: string;
+    71→    role: string;
+    72→  }>;
+    73→  activeSessionsCount: number;
+    74→}
+    75→
+    76→interface DnsReport {
+    77→  hostname: string;
+    78→  challengeHostname: string;
+    79→  challengeTxtRecords: string[];
+    80→  rootTxtRecords: string[];
+    81→  aRecords: string[];
+    82→  cnameRecords: string[];
+    83→  tokenMatched: boolean;
+    84→  dnsReachable: boolean;
+    85→  issues: string[];
+    86→  recommendations: string[];
+    87→}
+    88→
+    89→interface MigrationItem {
+    90→  version: string;
+    91→  applied: boolean;
+    92→  appliedAt: string | null;
+    93→}
+    94→
+    95→interface MigrationsData {
+    96→  currentPlatformSchemaVersion: string;
+    97→  totalRequired: number;
+    98→  appliedCount: number;
+    99→  pendingCount: number;
+   100→  isUpToDate: boolean;
+   101→  migrations: MigrationItem[];
+   102→  tenantBindingsSummary: Array<{
+   103→    schemaVersion: string;
+   104→    count: number;
+   105→    isCurrent: boolean;
+   106→  }>;
+   107→  poolStatus: {
+   108→    totalCount: number;
+   109→    idleCount: number;
+   110→    waitingCount: number;
+   111→  };
+   112→}
+   113→
+   114→interface StorageUsageItem {
+   115→  tenantId: string;
+   116→  tenantName: string;
+   117→  tenantSlug: string;
+   118→  assetCount: number;
+   119→  estimatedSizeBytes: number;
+   120→  quotaMb: number;
+   121→  quotaBytes: number;
+   122→  percentUsed: number;
+   123→}
+   124→
+   125→interface StorageUsageData {
+   126→  driver: string;
+   127→  defaultQuotaMb: number;
+   128→  totalTenants: number;
+   129→  items: StorageUsageItem[];
+   130→}
+   131→
+   132→interface RateLimitPolicy {
+   133→  id: string;
+   134→  route: string;
+   135→  window: string;
+   136→  maxRequests: number;
+   137→  keyType: string;
+   138→}
+   139→
+   140→interface RateLimitsData {
+   141→  policies: RateLimitPolicy[];
+   142→  status: string;
+   143→  store: string;
+   144→  resetSupported: boolean;
+   145→}
+   146→
+   147→interface TenantModuleItem {
+   148→  id: string;
+   149→  name: string;
+   150→  category: string;
+   151→  tier: string;
+   152→  defaultEnabled: boolean;
+   153→  effectiveEnabled: boolean;
+   154→  hasOverride: boolean;
+   155→  updatedAt: string | null;
+   156→}
+   157→
+   158→export function TroubleshootingPanel({
+   159→  initialTenants,
+   160→  defaultTenantId,
+   161→}: {
+   162→  initialTenants: Tenant[];
+   163→  defaultTenantId?: string;
+   164→}) {
+   165→  const [activeTab, setActiveTab] = useState<
+   166→    "outbox" | "payments" | "domains" | "users" | "tenants" | "migrations" | "storage" | "ratelimits"
+   167→  >("outbox");
+   168→  const [notification, setNotification] = useState<{ type: "success" | "error"; text: string } | null>(null);
+   169→
+   170→  // Tab 1: Outbox State
+   171→  const [outboxItems, setOutboxItems] = useState<OutboxItem[]>([]);
+   172→  const [outboxSummary, setOutboxSummary] = useState<Record<string, number>>({ pending: 0, processing: 0, sent: 0, dead: 0 });
+   173→  const [outboxStatus, setOutboxStatus] = useState("all");
+   174→  const [outboxChannel, setOutboxChannel] = useState("all");
+   175→  const [outboxSearch, setOutboxSearch] = useState("");
+   176→  const [loadingOutbox, setLoadingOutbox] = useState(false);
+   177→  const [inspectOutbox, setInspectOutbox] = useState<OutboxItem | null>(null);
+   178→  const [showTestDispatch, setShowTestDispatch] = useState(false);
+   179→  const [testChannel, setTestChannel] = useState<"email" | "sms">("email");
+   180→  const [testTo, setTestTo] = useState("");
+   181→  const [testSubject, setTestSubject] = useState("");
+   182→  const [testMessage, setTestMessage] = useState("");
+   183→
+   184→  // Tab 2: Payments State
+   185→  const [paymentItems, setPaymentItems] = useState<PaymentItem[]>([]);
+   186→  const [paymentStatus, setPaymentStatus] = useState("all");
+   187→  const [paymentSource, setPaymentSource] = useState("all");
+   188→  const [paymentSearch, setPaymentSearch] = useState("");
+   189→  const [loadingPayments, setLoadingPayments] = useState(false);
+   190→  const [reconcileTarget, setReconcileTarget] = useState<PaymentItem | null>(null);
+   191→  const [reconcileAction, setReconcileAction] = useState<"mark_succeeded" | "mark_failed">("mark_succeeded");
+   192→  const [reconcileRef, setReconcileRef] = useState("");
+   193→  const [reconcileReason, setReconcileReason] = useState("");
+   194→  const [inspectCallback, setInspectCallback] = useState<any | null>(null);
+   195→  const [showStkQueryModal, setShowStkQueryModal] = useState(false);
+   196→  const [stkQueryCheckoutId, setStkQueryCheckoutId] = useState("");
+   197→  const [stkQueryResult, setStkQueryResult] = useState<any | null>(null);
+   198→  const [queryingStk, setQueryingStk] = useState(false);
+   199→
+   200→  // Tab 3: Domains State
+   201→  const [domainItems, setDomainItems] = useState<DomainItem[]>([]);
+   202→  const [domainSearch, setDomainSearch] = useState("");
+   203→  const [loadingDomains, setLoadingDomains] = useState(false);
+   204→  const [dnsDiagnoseHost, setDnsDiagnoseHost] = useState("");
+   205→  const [dnsReport, setDnsReport] = useState<DnsReport | null>(null);
+   206→  const [diagnosingDns, setDiagnosingDns] = useState(false);
+   207→  const [forceVerifyDomainId, setForceVerifyDomainId] = useState<string | null>(null);
+   208→  const [forceVerifyReason, setForceVerifyReason] = useState("");
+   209→
+   210→  // Tab 4: Users State
+   211→  const [userItems, setUserItems] = useState<UserItem[]>([]);
+   212→  const [userSearch, setUserSearch] = useState("");
+   213→  const [loadingUsers, setLoadingUsers] = useState(false);
+   214→  const [resetDispatchInfo, setResetDispatchInfo] = useState<{ maskedEmail: string; expiresInSeconds: number } | null>(null);
+   215→
+   216→  // Tab 5: Tenant Recovery & Overrides State
+   217→  const [selectedTenantId, setSelectedTenantId] = useState<string>(defaultTenantId || initialTenants[0]?.id || "");
+   218→  const [tenantHealth, setTenantHealth] = useState<any>(null);
+   219→  const [tenantModules, setTenantModules] = useState<TenantModuleItem[]>([]);
+   220→  const [loadingTenantHealth, setLoadingTenantHealth] = useState(false);
+   221→  const [loadingTenantModules, setLoadingTenantModules] = useState(false);
+   222→  const [maintenanceEnabled, setMaintenanceEnabled] = useState(false);
+   223→  const [maintenanceMessage, setMaintenanceMessage] = useState("");
+   224→  const [maintenanceReason, setMaintenanceReason] = useState("");
+   225→  const [savingMaintenance, setSavingMaintenance] = useState(false);
+   226→  const [overrideModuleId, setOverrideModuleId] = useState("");
+   227→  const [overrideEnabled, setOverrideEnabled] = useState(true);
+   228→  const [overrideReason, setOverrideReason] = useState("");
+   229→  const [showStatusModal, setShowStatusModal] = useState(false);
+   230→  const [newTenantStatus, setNewTenantStatus] = useState<"active" | "suspended" | "maintenance" | "archived">("active");
+   231→  const [statusOverrideReason, setStatusOverrideReason] = useState("");
+   232→  const [savingStatusOverride, setSavingStatusOverride] = useState(false);
+   233→  const [exportingRecovery, setExportingRecovery] = useState(false);
+   234→
+   235→  // Tab 6: Migrations & Schema State
+   236→  const [migrationsData, setMigrationsData] = useState<MigrationsData | null>(null);
+   237→  const [loadingMigrations, setLoadingMigrations] = useState(false);
+   238→  const [syncingBindings, setSyncingBindings] = useState(false);
+   239→
+   240→  // Tab 7: Storage & Quotas State
+   241→  const [storageData, setStorageData] = useState<StorageUsageData | null>(null);
+   242→  const [loadingStorage, setLoadingStorage] = useState(false);
+   243→  const [quotaTarget, setQuotaTarget] = useState<StorageUsageItem | null>(null);
+   244→  const [quotaInputMb, setQuotaInputMb] = useState<number>(500);
+   245→  const [quotaReason, setQuotaReason] = useState("");
+   246→  const [savingQuota, setSavingQuota] = useState(false);
+   247→
+   248→  // Tab 8: Rate Limits State
+   249→  const [rateLimitsData, setRateLimitsData] = useState<RateLimitsData | null>(null);
+   250→  const [loadingRateLimits, setLoadingRateLimits] = useState(false);
+   251→
+   252→  function notify(type: "success" | "error", text: string) {
+   253→    setNotification({ type, text });
+   254→    if (type === "success") {
+   255→      pulse.success(text);
+   256→    } else {
+   257→      pulse.error(text);
+   258→    }
+   259→    setTimeout(() => setNotification(null), 6000);
+   260→  }
+   261→
+   262→  // Load Outbox
+   263→  async function loadOutbox() {
+   264→    setLoadingOutbox(true);
+   265→    try {
+   266→      const q = new URLSearchParams();
+   267→      if (outboxStatus !== "all") q.set("status", outboxStatus);
+   268→      if (outboxChannel !== "all") q.set("channel", outboxChannel);
+   269→      if (outboxSearch) q.set("search", outboxSearch);
+   270→      const res = await fetch(`/v1/admin/platform/troubleshoot/outbox?${q.toString()}`);
+   271→      if (res.ok) {
+   272→        const data = await res.json();
+   273→        setOutboxItems(data.items || []);
+   274→        setOutboxSummary(data.summary || {});
+   275→      }
+   276→    } finally {
+   277→      setLoadingOutbox(false);
+   278→    }
+   279→  }
+   280→
+   281→  // Load Payments
+   282→  async function loadPayments() {
+   283→    setLoadingPayments(true);
+   284→    try {
+   285→      const q = new URLSearchParams();
+   286→      if (paymentStatus !== "all") q.set("status", paymentStatus);
+   287→      if (paymentSource !== "all") q.set("source", paymentSource);
+   288→      if (paymentSearch) q.set("search", paymentSearch);
+   289→      const res = await fetch(`/v1/admin/platform/troubleshoot/payments?${q.toString()}`);
+   290→      if (res.ok) {
+   291→        const data = await res.json();
+   292→        setPaymentItems(data.items || []);
+   293→      }
+   294→    } finally {
+   295→      setLoadingPayments(false);
+   296→    }
+   297→  }
+   298→
+   299→  // Load Domains
+   300→  async function loadDomains() {
+   301→    setLoadingDomains(true);
+   302→    try {
+   303→      const q = new URLSearchParams();
+   304→      if (domainSearch) q.set("search", domainSearch);
+   305→      const res = await fetch(`/v1/admin/platform/troubleshoot/domains?${q.toString()}`);
+   306→      if (res.ok) {
+   307→        const data = await res.json();
+   308→        setDomainItems(data.items || []);
+   309→      }
+   310→    } finally {
+   311→      setLoadingDomains(false);
+   312→    }
+   313→  }
+   314→
+   315→  // Load Users
+   316→  async function loadUsers() {
+   317→    setLoadingUsers(true);
+   318→    try {
+   319→      const q = new URLSearchParams();
+   320→      if (userSearch) q.set("query", userSearch);
+   321→      const res = await fetch(`/v1/admin/platform/troubleshoot/users?${q.toString()}`);
+   322→      if (res.ok) {
+   323→        const data = await res.json();
+   324→        setUserItems(data.items || []);
+   325→      }
+   326→    } finally {
+   327→      setLoadingUsers(false);
+   328→    }
+   329→  }
+   330→
+   331→  // Load Tenant Health & Modules
+   332→  async function loadTenantHealth(tId: string) {
+   333→    if (!tId) return;
+   334→    setLoadingTenantHealth(true);
+   335→    try {
+   336→      const res = await fetch(`/v1/admin/platform/troubleshoot/tenants/${tId}/health`);
+   337→      if (res.ok) {
+   338→        const data = await res.json();
+   339→        setTenantHealth(data);
+   340→        setMaintenanceEnabled(data.maintenance?.enabled ?? false);
+   341→        setMaintenanceMessage(data.maintenance?.message ?? "");
+   342→        setNewTenantStatus(data.tenant?.status ?? "active");
+   343→      }
+   344→    } finally {
+   345→      setLoadingTenantHealth(false);
+   346→    }
+   347→  }
+   348→
+   349→  async function loadTenantModules(tId: string) {
+   350→    if (!tId) return;
+   351→    setLoadingTenantModules(true);
+   352→    try {
+   353→      const res = await fetch(`/v1/admin/platform/troubleshoot/tenants/${tId}/modules`);
+   354→      if (res.ok) {
+   355→        const data = await res.json();
+   356→        setTenantModules(data.modules || []);
+   357→      }
+   358→    } finally {
+   359→      setLoadingTenantModules(false);
+   360→    }
+   361→  }
+   362→
+   363→  // Load Migrations
+   364→  async function loadMigrations() {
+   365→    setLoadingMigrations(true);
+   366→    try {
+   367→      const res = await fetch(`/v1/admin/platform/troubleshoot/database/migrations`);
+   368→      if (res.ok) {
+   369→        setMigrationsData(await res.json());
+   370→      }
+   371→    } finally {
+   372→      setLoadingMigrations(false);
+   373→    }
+   374→  }
+   375→
+   376→  // Load Storage Usage
+   377→  async function loadStorageUsage() {
+   378→    setLoadingStorage(true);
+   379→    try {
+   380→      const res = await fetch(`/v1/admin/platform/troubleshoot/storage/usage`);
+   381→      if (res.ok) {
+   382→        setStorageData(await res.json());
+   383→      }
+   384→    } finally {
+   385→      setLoadingStorage(false);
+   386→    }
+   387→  }
+   388→
+   389→  // Load Rate Limits
+   390→  async function loadRateLimits() {
+   391→    setLoadingRateLimits(true);
+   392→    try {
+   393→      const res = await fetch(`/v1/admin/platform/troubleshoot/rate-limits`);
+   394→      if (res.ok) {
+   395→        setRateLimitsData(await res.json());
+   396→      }
+   397→    } finally {
+   398→      setLoadingRateLimits(false);
+   399→    }
+   400→  }
+   401→
+   402→  useEffect(() => {
+   403→    if (activeTab === "outbox") loadOutbox();
+   404→    if (activeTab === "payments") loadPayments();
+   405→    if (activeTab === "domains") loadDomains();
+   406→    if (activeTab === "users") loadUsers();
+   407→    if (activeTab === "tenants" && selectedTenantId) {
+   408→      loadTenantHealth(selectedTenantId);
+   409→      loadTenantModules(selectedTenantId);
+   410→    }
+   411→    if (activeTab === "migrations") loadMigrations();
+   412→    if (activeTab === "storage") loadStorageUsage();
+   413→    if (activeTab === "ratelimits") loadRateLimits();
+   414→  }, [activeTab, selectedTenantId]);
+   415→
+   416→  // Outbox Actions
+   417→  async function handleRetryOutbox(id: string) {
+   418→    const res = await fetch(`/v1/admin/platform/troubleshoot/outbox/${id}/retry`, { method: "POST" });
+   419→    if (res.ok) {
+   420→      notify("success", "Outbox notification requeued for immediate delivery.");
+   421→      loadOutbox();
+   422→    } else {
+   423→      notify("error", "Could not requeue outbox notification.");
+   424→    }
+   425→  }
+   426→
+   427→  async function handleBatchRetryDead() {
+   428→    const res = await fetch(`/v1/admin/platform/troubleshoot/outbox/batch-retry-dead`, { method: "POST" });
+   429→    if (res.ok) {
+   430→      const data = await res.json();
+   431→      notify("success", `Requeued ${data.requeuedCount} dead/stuck notification deliveries.`);
+   432→      loadOutbox();
+   433→    } else {
+   434→      notify("error", "Could not batch retry dead letters.");
+   435→    }
+   436→  }
+   437→
+   438→  async function handleCancelOutbox(id: string) {
+   439→    const res = await fetch(`/v1/admin/platform/troubleshoot/outbox/${id}/cancel`, { method: "POST" });
+   440→    if (res.ok) {
+   441→      notify("success", "Notification discarded from active queue.");
+   442→      loadOutbox();
+   443→    } else {
+   444→      notify("error", "Could not cancel notification.");
+   445→    }
+   446→  }
+   447→
+   448→  async function handleTestDispatch(e: React.FormEvent) {
+   449→    e.preventDefault();
+   450→    const res = await fetch(`/v1/admin/platform/troubleshoot/outbox/test-dispatch`, {
+   451→      method: "POST",
+   452→      headers: { "content-type": "application/json" },
+   453→      body: JSON.stringify({
+   454→        channel: testChannel,
+   455→        to: testTo.trim(),
+   456→        subject: testSubject.trim() || undefined,
+   457→        message: testMessage.trim(),
+   458→      }),
+   459→    });
+   460→    if (res.ok) {
+   461→      notify("success", "Diagnostic notification enqueued to outbox.");
+   462→      setShowTestDispatch(false);
+   463→      setTestTo("");
+   464→      setTestMessage("");
+   465→      loadOutbox();
+   466→    } else {
+   467→      const data = await res.json().catch(() => ({}));
+   468→      notify("error", data.error || "Failed to enqueue diagnostic test.");
+   469→    }
+   470→  }
+   471→
+   472→  // Payment Reconciliation Action
+   473→  async function handleReconcilePayment(e: React.FormEvent) {
+   474→    e.preventDefault();
+   475→    if (!reconcileTarget) return;
+   476→    const res = await fetch(`/v1/admin/platform/troubleshoot/payments/${reconcileTarget.id}/reconcile`, {
+   477→      method: "POST",
+   478→      headers: { "content-type": "application/json" },
+   479→      body: JSON.stringify({
+   480→        source: reconcileTarget.source,
+   481→        action: reconcileAction,
+   482→        providerReference: reconcileRef.trim() || undefined,
+   483→        reason: reconcileReason.trim(),
+   484→      }),
+   485→    });
+   486→    if (res.ok) {
+   487→      notify("success", `Transaction successfully marked as ${reconcileAction === "mark_succeeded" ? "succeeded" : "failed"}.`);
+   488→      setReconcileTarget(null);
+   489→      setReconcileRef("");
+   490→      setReconcileReason("");
+   491→      loadPayments();
+   492→    } else {
+   493→      notify("error", "Could not reconcile payment transaction.");
+   494→    }
+   495→  }
+   496→
+   497→  // Daraja STK Push Live Query Action
+   498→  async function handleQueryStkStatus(e: React.FormEvent) {
+   499→    e.preventDefault();
+   500→    if (!stkQueryCheckoutId.trim()) return;
+   501→    setQueryingStk(true);
+   502→    setStkQueryResult(null);
+   503→    try {
+   504→      const res = await fetch(`/v1/admin/platform/troubleshoot/payments/query-stk`, {
+   505→        method: "POST",
+   506→        headers: { "content-type": "application/json" },
+   507→        body: JSON.stringify({ checkoutRequestId: stkQueryCheckoutId.trim() }),
+   508→      });
+   509→      const data = await res.json();
+   510→      setStkQueryResult(data);
+   511→      if (res.ok) {
+   512→        notify("success", "Safaricom gateway STK query completed.");
+   513→      } else {
+   514→        notify("error", data.message || "Gateway STK status query failed.");
+   515→      }
+   516→    } finally {
+   517→      setQueryingStk(false);
+   518→    }
+   519→  }
+   520→
+   521→  // Domain Diagnostics Action
+   522→  async function handleRunDnsDiagnosis(hostname: string, domainId?: string) {
+   523→    setDiagnosingDns(true);
+   524→    setDnsDiagnoseHost(hostname);
+   525→    try {
+   526→      const res = await fetch(`/v1/admin/platform/troubleshoot/domains/diagnose`, {
+   527→        method: "POST",
+   528→        headers: { "content-type": "application/json" },
+   529→        body: JSON.stringify({ hostname, domainId }),
+   530→      });
+   531→      if (res.ok) {
+   532→        setDnsReport(await res.json());
+   533→      } else {
+   534→        notify("error", "DNS diagnostic query failed.");
+   535→      }
+   536→    } finally {
+   537→      setDiagnosingDns(false);
+   538→    }
+   539→  }
+   540→
+   541→  async function handleForceVerifyDomain(e: React.FormEvent) {
+   542→    e.preventDefault();
+   543→    if (!forceVerifyDomainId) return;
+   544→    const res = await fetch(`/v1/admin/platform/troubleshoot/domains/${forceVerifyDomainId}/force-verify`, {
+   545→      method: "POST",
+   546→      headers: { "content-type": "application/json" },
+   547→      body: JSON.stringify({ reason: forceVerifyReason.trim() }),
+   548→    });
+   549→    if (res.ok) {
+   550→      notify("success", "Domain force-verified and set to active.");
+   551→      setForceVerifyDomainId(null);
+   552→      setForceVerifyReason("");
+   553→      loadDomains();
+   554→    } else {
+   555→      notify("error", "Failed to force verify domain.");
+   556→    }
+   557→  }
+   558→
+   559→  async function handleToggleDomainStatus(domainId: string, currentStatus: string) {
+   560→    const nextStatus = currentStatus === "disabled" ? "active" : "disabled";
+   561→    const res = await fetch(`/v1/admin/platform/troubleshoot/domains/${domainId}/toggle-status`, {
+   562→      method: "POST",
+   563→      headers: { "content-type": "application/json" },
+   564→      body: JSON.stringify({ status: nextStatus, reason: `Platform admin set status to ${nextStatus}` }),
+   565→    });
+   566→    if (res.ok) {
+   567→      notify("success", `Domain status changed to ${nextStatus}.`);
+   568→      loadDomains();
+   569→    } else {
+   570→      notify("error", "Could not toggle domain status.");
+   571→    }
+   572→  }
+   573→
+   574→  // User & Auth Actions
+   575→  async function handleForceVerifyEmail(userId: string) {
+   576→    const res = await fetch(`/v1/admin/platform/troubleshoot/users/${userId}/force-verify-email`, { method: "POST" });
+   577→    if (res.ok) {
+   578→      notify("success", "User email status forced to verified.");
+   579→      loadUsers();
+   580→    } else {
+   581→      notify("error", "Could not force verify user email.");
+   582→    }
+   583→  }
+   584→
+   585→  async function handleRevokeSessions(userId: string) {
+   586→    const res = await fetch(`/v1/admin/platform/troubleshoot/users/${userId}/revoke-sessions`, { method: "POST" });
+   587→    if (res.ok) {
+   588→      const data = await res.json();
+   589→      notify("success", `Revoked ${data.revokedSessions} active session(s) for user.`);
+   590→      loadUsers();
+   591→    } else {
+   592→      notify("error", "Could not revoke sessions.");
+   593→    }
+   594→  }
+   595→
+   596→  async function handleEmergencyResetLink(userId: string) {
+   597→    const res = await fetch(`/v1/admin/platform/troubleshoot/users/${userId}/emergency-reset-link`, { method: "POST" });
+   598→    if (res.ok) {
+   599→      const data = await res.json();
+   600→      setResetDispatchInfo({
+   601→        maskedEmail: data.maskedEmail ?? "user's verified email",
+   602→        expiresInSeconds: Number(data.expiresInSeconds ?? 3600),
+   603→      });
+   604→    } else {
+   605→      notify("error", "Could not queue emergency password reset email.");
+   606→    }
+   607→  }
+   608→
+   609→  // Tenant Maintenance Action
+   610→  async function handleSaveMaintenance(e: React.FormEvent) {
+   611→    e.preventDefault();
+   612→    if (!selectedTenantId) return;
+   613→    setSavingMaintenance(true);
+   614→    try {
+   615→      const res = await fetch(`/v1/admin/platform/troubleshoot/tenants/${selectedTenantId}/maintenance`, {
+   616→        method: "POST",
+   617→        headers: { "content-type": "application/json" },
+   618→        body: JSON.stringify({
+   619→          enabled: maintenanceEnabled,
+   620→          message: maintenanceMessage,
+   621→          reason: maintenanceReason || "Platform maintenance override",
+   622→        }),
+   623→      });
+   624→      if (res.ok) {
+   625→        notify("success", `Maintenance mode ${maintenanceEnabled ? "activated" : "cleared"} for workspace.`);
+   626→        loadTenantHealth(selectedTenantId);
+   627→      } else {
+   628→        notify("error", "Could not save maintenance mode settings.");
+   629→      }
+   630→    } finally {
+   631→      setSavingMaintenance(false);
+   632→    }
+   633→  }
+   634→
+   635→  // Tenant Status Override Action
+   636→  async function handleSaveStatusOverride(e: React.FormEvent) {
+   637→    e.preventDefault();
+   638→    if (!selectedTenantId) return;
+   639→    setSavingStatusOverride(true);
+   640→    try {
+   641→      const res = await fetch(`/v1/admin/platform/troubleshoot/tenants/${selectedTenantId}/status`, {
+   642→        method: "POST",
+   643→        headers: { "content-type": "application/json" },
+   644→        body: JSON.stringify({
+   645→          status: newTenantStatus,
+   646→          reason: statusOverrideReason.trim(),
+   647→        }),
+   648→      });
+   649→      if (res.ok) {
+   650→        notify("success", `Workspace status changed to ${newTenantStatus}.`);
+   651→        setShowStatusModal(false);
+   652→        setStatusOverrideReason("");
+   653→        loadTenantHealth(selectedTenantId);
+   654→      } else {
+   655→        notify("error", "Could not update workspace status.");
+   656→      }
+   657→    } finally {
+   658→      setSavingStatusOverride(false);
+   659→    }
+   660→  }
+   661→
+   662→  // Tenant Module Force Override
+   663→  async function handleForceModuleOverride(moduleId: string, enable: boolean) {
+   664→    if (!selectedTenantId) return;
+   665→    const reason = prompt(`Enter audited justification for ${enable ? "enabling" : "disabling"} module "${moduleId}":`);
+   666→    if (!reason?.trim()) return;
+   667→
+   668→    const res = await fetch(`/v1/admin/platform/troubleshoot/tenants/${selectedTenantId}/modules/force-override`, {
+   669→      method: "POST",
+   670→      headers: { "content-type": "application/json" },
+   671→      body: JSON.stringify({
+   672→        moduleId,
+   673→        enabled: enable,
+   674→        reason: reason.trim(),
+   675→      }),
+   676→    });
+   677→    if (res.ok) {
+   678→      notify("success", `Module "${moduleId}" override set to ${enable ? "enabled" : "disabled"}.`);
+   679→      loadTenantModules(selectedTenantId);
+   680→    } else {
+   681→      notify("error", "Could not apply module override.");
+   682→    }
+   683→  }
+   684→
+   685→  // Tenant Disaster Recovery Export
+   686→  async function handleDownloadRecoveryExport() {
+   687→    if (!selectedTenantId) return;
+   688→    setExportingRecovery(true);
+   689→    try {
+   690→      const res = await fetch(`/v1/admin/platform/troubleshoot/tenants/${selectedTenantId}/recovery-export`);
+   691→      if (res.ok) {
+   692→        const data = await res.json();
+   693→        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+   694→        const url = URL.createObjectURL(blob);
+   695→        const a = document.createElement("a");
+   696→        a.href = url;
+   697→        a.download = `${data.tenant?.slug || "tenant"}-recovery-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
+   698→        document.body.appendChild(a);
+   699→        a.click();
+   700→        document.body.removeChild(a);
+   701→        URL.revokeObjectURL(url);
+   702→        notify("success", "Emergency recovery snapshot downloaded.");
+   703→      } else {
+   704→        notify("error", "Failed to generate disaster recovery export.");
+   705→      }
+   706→    } finally {
+   707→      setExportingRecovery(false);
+   708→    }
+   709→  }
+   710→
+   711→  // Sync Tenant Schema Versions Action
+   712→  async function handleSyncTenantBindings() {
+   713→    const ok = await pulse.confirm({
+   714→      title: "Align tenant database bindings?",
+   715→      message: "Align all lagging tenant database bindings to the current platform schema version?",
+   716→      tone: "warning",
+   717→      confirmLabel: "Sync bindings",
+   718→    });
+   719→    if (!ok) return;
+   720→    setSyncingBindings(true);
+   721→    try {
+   722→      const res = await fetch(`/v1/admin/platform/troubleshoot/database/sync-tenant-bindings`, { method: "POST" });
+   723→      if (res.ok) {
+   724→        const data = await res.json();
+   725→        notify("success", `Synchronized ${data.synchronizedCount} tenant database binding(s) to ${data.currentSchemaVersion}.`);
+   726→        loadMigrations();
+   727→      } else {
+   728→        notify("error", "Failed to sync tenant database bindings.");
+   729→      }
+   730→    } finally {
+   731→      setSyncingBindings(false);
+   732→    }
+   733→  }
+   734→
+   735→  // Quota Override Action
+   736→  async function handleSaveQuotaOverride(e: React.FormEvent) {
+   737→    e.preventDefault();
+   738→    if (!quotaTarget) return;
+   739→    setSavingQuota(true);
+   740→    try {
+   741→      const res = await fetch(`/v1/admin/platform/troubleshoot/storage/tenants/${quotaTarget.tenantId}/quota-override`, {
+   742→        method: "POST",
+   743→        headers: { "content-type": "application/json" },
+   744→        body: JSON.stringify({
+   745→          quotaMb: quotaInputMb,
+   746→          reason: quotaReason.trim(),
+   747→        }),
+   748→      });
+   749→      if (res.ok) {
+   750→        notify("success", `Storage quota for ${quotaTarget.tenantName} set to ${quotaInputMb} MB.`);
+   751→        setQuotaTarget(null);
+   752→        setQuotaReason("");
+   753→        loadStorageUsage();
+   754→      } else {
+   755→        notify("error", "Failed to update storage quota.");
+   756→      }
+   757→    } finally {
+   758→      setSavingQuota(false);
+   759→    }
+   760→  }
+   761→
+   762→  return (
+   763→    <div>
+   764→      {notification && (
+   765→        <div
+   766→          className={`notice-card ${notification.type === "success" ? "success-notice" : "error-notice"}`}
+   767→          style={{ padding: "12px 18px", marginBottom: "18px" }}
+   768→        >
+   769→          {notification.text}
+   770→        </div>
+   771→      )}
+   772→
+   773→      {/* Troubleshooting Navigation Tabs */}
+   774→      <nav className="troubleshoot-tabs" aria-label="Troubleshooting categories">
+   775→        <button
+   776→          className={`troubleshoot-tab ${activeTab === "outbox" ? "active" : ""}`}
+   777→          onClick={() => setActiveTab("outbox")}
+   778→        >
+   779→          <span>📨</span>
+   780→          <span>Outbox & Dispatch</span>
+   781→          {outboxSummary.dead > 0 && <span className="tab-badge" style={{ background: "var(--red)", color: "#fff" }}>{outboxSummary.dead} dead</span>}
+   782→        </button>
+   783→
+   784→        <button
+   785→          className={`troubleshoot-tab ${activeTab === "payments" ? "active" : ""}`}
+   786→          onClick={() => setActiveTab("payments")}
+   787→        >
+   788→          <span>💳</span>
+   789→          <span>Payments & Daraja</span>
+   790→        </button>
+   791→
+   792→        <button
+   793→          className={`troubleshoot-tab ${activeTab === "domains" ? "active" : ""}`}
+   794→          onClick={() => setActiveTab("domains")}
+   795→        >
+   796→          <span>🌐</span>
+   797→          <span>DNS & Domains</span>
+   798→        </button>
+   799→
+   800→        <button
+   801→          className={`troubleshoot-tab ${activeTab === "users" ? "active" : ""}`}
+   802→          onClick={() => setActiveTab("users")}
+   803→        >
+   804→          <span>👤</span>
+   805→          <span>User & Auth Rescue</span>
+   806→        </button>
+   807→
+   808→        <button
+   809→          className={`troubleshoot-tab ${activeTab === "tenants" ? "active" : ""}`}
+   810→          onClick={() => setActiveTab("tenants")}
+   811→        >
+   812→          <span>⚙️</span>
+   813→          <span>Tenants & Overrides</span>
+   814→        </button>
+   815→
+   816→        <button
+   817→          className={`troubleshoot-tab ${activeTab === "migrations" ? "active" : ""}`}
+   818→          onClick={() => setActiveTab("migrations")}
+   819→        >
+   820→          <span>🗄️</span>
+   821→          <span>Migrations & Schema</span>
+   822→        </button>
+   823→
+   824→        <button
+   825→          className={`troubleshoot-tab ${activeTab === "storage" ? "active" : ""}`}
+   826→          onClick={() => setActiveTab("storage")}
+   827→        >
+   828→          <span>📦</span>
+   829→          <span>Storage & Quotas</span>
+   830→        </button>
+   831→
+   832→        <button
+   833→          className={`troubleshoot-tab ${activeTab === "ratelimits" ? "active" : ""}`}
+   834→          onClick={() => setActiveTab("ratelimits")}
+   835→        >
+   836→          <span>⏱️</span>
+   837→          <span>Rate Limits & Unblock</span>
+   838→        </button>
+   839→      </nav>
+   840→
+   841→      {/* ─── TAB 1: NOTIFICATION OUTBOX ────────────────────────────────────────── */}
+   842→      {activeTab === "outbox" && (
+   843→        <section className="panel">
+   844→          <div className="panel-head">
+   845→            <div>
+   846→              <p className="eyebrow">MESSAGE QUEUE & NOTIFICATION WORKER</p>
+   847→              <h2>Notification Outbox Diagnostics</h2>
+   848→              <p className="muted">
+   849→                Inspect encrypted email & SMS outbox rows, retry failed or dead-letter deliveries, and test SMTP dispatch.
+   850→              </p>
+   851→            </div>
+   852→            <div className="panel-actions">
+   853→              <button
+   854→                className="secondary"
+   855→                onClick={handleBatchRetryDead}
+   856→                disabled={outboxSummary.dead === 0}
+   857→                style={{ fontSize: "11px", padding: "8px 14px" }}
+   858→              >
+   859→                ↻ Requeue All Dead Letters ({outboxSummary.dead})
+   860→              </button>
+   861→              <button
+   862→                className="primary"
+   863→                onClick={() => setShowTestDispatch(true)}
+   864→                style={{ fontSize: "11px", padding: "8px 14px" }}
+   865→              >
+   866→                + Test Gateway Dispatch
+   867→              </button>
+   868→            </div>
+   869→          </div>
+   870→
+   871→          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px", margin: "20px 0" }}>
+   872→            <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+   873→              <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>PENDING QUEUE</span>
+   874→              <p style={{ fontSize: "22px", fontWeight: 700, margin: "4px 0 0", color: "var(--ink)" }}>{outboxSummary.pending || 0}</p>
+   875→            </div>
+   876→            <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+   877→              <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>PROCESSING LEASES</span>
+   878→              <p style={{ fontSize: "22px", fontWeight: 700, margin: "4px 0 0", color: "#1e4e79" }}>{outboxSummary.processing || 0}</p>
+   879→            </div>
+   880→            <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+   881→              <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>DELIVERED SENT</span>
+   882→              <p style={{ fontSize: "22px", fontWeight: 700, margin: "4px 0 0", color: "var(--green)" }}>{outboxSummary.sent || 0}</p>
+   883→            </div>
+   884→            <div style={{ padding: "14px", background: outboxSummary.dead > 0 ? "#fdf2f2" : "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+   885→              <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>DEAD LETTERS (EXHAUSTED)</span>
+   886→              <p style={{ fontSize: "22px", fontWeight: 700, margin: "4px 0 0", color: outboxSummary.dead > 0 ? "var(--red)" : "inherit" }}>
+   887→                {outboxSummary.dead || 0}
+   888→              </p>
+   889→            </div>
+   890→          </div>
+   891→
+   892→          <div className="filters">
+   893→            <select value={outboxStatus} onChange={(e) => setOutboxStatus(e.target.value)}>
+   894→              <option value="all">All Statuses</option>
+   895→              <option value="dead">Dead Letters Only</option>
+   896→              <option value="pending">Pending</option>
+   897→              <option value="processing">Processing</option>
+   898→              <option value="sent">Sent</option>
+   899→            </select>
+   900→            <select value={outboxChannel} onChange={(e) => setOutboxChannel(e.target.value)}>
+   901→              <option value="all">All Channels</option>
+   902→              <option value="email">Email</option>
+   903→              <option value="sms">SMS</option>
+   904→            </select>
+   905→            <input
+   906→              type="search"
+   907→              placeholder="Filter by idempotency key or error code..."
+   908→              value={outboxSearch}
+   909→              onChange={(e) => setOutboxSearch(e.target.value)}
+   910→            />
+   911→            <button className="primary" onClick={loadOutbox}>Search</button>
+   912→          </div>
+   913→
+   914→          <div className="table-wrap">
+   915→            <table>
+   916→              <thead>
+   917→                <tr>
+   918→                  <th>CHANNEL</th>
+   919→                  <th>RECIPIENT & TEMPLATE</th>
+   920→                  <th>STATUS</th>
+   921→                  <th>ATTEMPTS</th>
+   922→                  <th>LAST ERROR</th>
+   923→                  <th>TIMESTAMPS</th>
+   924→                  <th>ACTIONS</th>
+   925→                </tr>
+   926→              </thead>
+   927→              <tbody>
+   928→                {loadingOutbox ? (
+   929→                  <tr><td colSpan={7} className="empty">Loading outbox queue...</td></tr>
+   930→                ) : outboxItems.length === 0 ? (
+   931→                  <tr><td colSpan={7} className="empty">No notification records matching criteria.</td></tr>
+   932→                ) : (
+   933→                  outboxItems.map((item) => (
+   934→                    <tr key={item.id}>
+   935→                      <td>
+   936→                        <span style={{ fontWeight: 700, textTransform: "uppercase", fontSize: "10px" }}>{item.channel}</span>
+   937→                        {item.tenantName && <small>{item.tenantName}</small>}
+   938→                      </td>
+   939→                      <td>
+   940→                        <strong>{item.recipient}</strong>
+   941→                        <small>{item.subject || item.template}</small>
+   942→                      </td>
+   943→                      <td>
+   944→                        <span className={`status badge-${item.status}`}>{item.status}</span>
+   945→                      </td>
+   946→                      <td>
+   947→                        <strong>{item.attempts} / {item.maxAttempts}</strong>
+   948→                      </td>
+   949→                      <td>
+   950→                        {item.lastErrorCode ? (
+   951→                          <span style={{ color: "var(--red)", fontFamily: "monospace", fontSize: "10px" }}>
+   952→                            {item.lastErrorCode}
+   953→                          </span>
+   954→                        ) : (
+   955→                          <span className="muted">—</span>
+   956→                        )}
+   957→                      </td>
+   958→                      <td>
+   959→                        <small>Created: {new Date(item.createdAt).toLocaleTimeString()}</small>
+   960→                        {item.sentAt && <small style={{ color: "var(--green)" }}>Sent: {new Date(item.sentAt).toLocaleTimeString()}</small>}
+   961→                      </td>
+   962→                      <td>
+   963→                        <div style={{ display: "flex", gap: "6px" }}>
+   964→                          <button
+   965→                            className="secondary-btn-sm"
+   966→                            onClick={() => setInspectOutbox(item)}
+   967→                            title="Inspect decrypted payload"
+   968→                          >
+   969→                            Inspect
+   970→                          </button>
+   971→                          <button
+   972→                            className="secondary-btn-sm"
+   973→                            onClick={() => handleRetryOutbox(item.id)}
+   974→                            title="Reset attempts and queue immediately"
+   975→                          >
+   976→                            Retry
+   977→                          </button>
+   978→                          {item.status !== "sent" && item.status !== "dead" && (
+   979→                            <button
+   980→                              className="secondary-btn-sm"
+   981→                              style={{ color: "var(--red)" }}
+   982→                              onClick={() => handleCancelOutbox(item.id)}
+   983→                              title="Discard notification"
+   984→                            >
+   985→                              Cancel
+   986→                            </button>
+   987→                          )}
+   988→                        </div>
+   989→                      </td>
+   990→                    </tr>
+   991→                  ))
+   992→                )}
+   993→              </tbody>
+   994→            </table>
+   995→          </div>
+   996→        </section>
+   997→      )}
+   998→
+   999→      {/* ─── TAB 2: PAYMENTS & RECONCILIATION ──────────────────────────────────── */}
+  1000→      {activeTab === "payments" && (
+  1001→        <section className="panel">
+  1002→          <div className="panel-head">
+  1003→            <div>
+  1004→              <p className="eyebrow">FINANCIAL TRANSACTIONS & DARAJA WEBHOOKS</p>
+  1005→              <h2>Payment Reconciler & Daraja Query</h2>
+  1006→              <p className="muted">
+  1007→                Inspect and force-reconcile transactions across church donations and storefront commerce orders, test live Safaricom STK queries, and view raw webhook payloads.
+  1008→              </p>
+  1009→            </div>
+  1010→            <div className="panel-actions">
+  1011→              <button
+  1012→                className="secondary"
+  1013→                onClick={() => {
+  1014→                  setStkQueryCheckoutId("");
+  1015→                  setStkQueryResult(null);
+  1016→                  setShowStkQueryModal(true);
+  1017→                }}
+  1018→                style={{ fontSize: "11px", padding: "8px 14px" }}
+  1019→              >
+  1020→                🔍 Live Daraja Query
+  1021→              </button>
+  1022→              <button className="secondary" onClick={loadPayments} style={{ fontSize: "11px", padding: "8px 14px" }}>
+  1023→                ↻ Refresh Transactions
+  1024→              </button>
+  1025→            </div>
+  1026→          </div>
+  1027→
+  1028→          <div className="filters">
+  1029→            <select value={paymentSource} onChange={(e) => setPaymentSource(e.target.value)}>
+  1030→              <option value="all">All Sources (Donations & Store Orders)</option>
+  1031→              <option value="church_donation">Church Donations Only</option>
+  1032→              <option value="commerce_order">Commerce Store Orders Only</option>
+  1033→            </select>
+  1034→            <select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)}>
+  1035→              <option value="all">All Transaction Statuses</option>
+  1036→              <option value="pending">Pending (Unconfirmed)</option>
+  1037→              <option value="succeeded">Succeeded (Verified)</option>
+  1038→              <option value="failed">Failed / Cancelled</option>
+  1039→            </select>
+  1040→            <input
+  1041→              type="search"
+  1042→              placeholder="Search by receipt, phone, name, order #, or checkoutRequestID..."
+  1043→              value={paymentSearch}
+  1044→              onChange={(e) => setPaymentSearch(e.target.value)}
+  1045→            />
+  1046→            <button className="primary" onClick={loadPayments}>Search</button>
+  1047→          </div>
+  1048→
+  1049→          <div className="table-wrap">
+  1050→            <table>
+  1051→              <thead>
+  1052→                <tr>
+  1053→                  <th>SOURCE & WORKSPACE</th>
+  1054→                  <th>CUSTOMER & PHONE</th>
+  1055→                  <th>AMOUNT & PROVIDER</th>
+  1056→                  <th>RECEIPT / CHECKOUT ID</th>
+  1057→                  <th>STATUS</th>
+  1058→                  <th>TIME</th>
+  1059→                  <th>ACTIONS</th>
+  1060→                </tr>
+  1061→              </thead>
+  1062→              <tbody>
+  1063→                {loadingPayments ? (
+  1064→                  <tr><td colSpan={7} className="empty">Loading payment transactions...</td></tr>
+  1065→                ) : paymentItems.length === 0 ? (
+  1066→                  <tr><td colSpan={7} className="empty">No payment transactions found matching filter.</td></tr>
+  1067→                ) : (
+  1068→                  paymentItems.map((tx) => (
+  1069→                    <tr key={tx.id}>
+  1070→                      <td>
+  1071→                        <span style={{
+  1072→                          display: "inline-block",
+  1073→                          font: "9px ui-monospace,monospace",
+  1074→                          padding: "2px 6px",
+  1075→                          borderRadius: "4px",
+  1076→                          marginBottom: "4px",
+  1077→                          background: tx.source === "commerce_order" ? "#e7f0fa" : "#eef3ef",
+  1078→                          color: tx.source === "commerce_order" ? "#1e4e79" : "#214a35",
+  1079→                          fontWeight: 700,
+  1080→                        }}>
+  1081→                          {tx.source === "commerce_order" ? (tx.orderNumber ? `ORDER #${tx.orderNumber}` : "STORE ORDER") : "CHURCH DONATION"}
+  1082→                        </span>
+  1083→                        <strong>{tx.tenantName || "Workspace"}</strong>
+  1084→                      </td>
+  1085→                      <td>
+  1086→                        <strong>{tx.customerName || "Anonymous Customer"}</strong>
+  1087→                        <small>{tx.customerContact || "No contact info"}</small>
+  1088→                      </td>
+  1089→                      <td>
+  1090→                        <strong>{(tx.amountMinor / 100).toLocaleString()} {tx.currency}</strong>
+  1091→                        <small>{tx.provider}</small>
+  1092→                      </td>
+  1093→                      <td>
+  1094→                        {tx.providerReference ? (
+  1095→                          <span className="copy-pill" title="Click to copy receipt code" onClick={() => {
+  1096→                            navigator.clipboard.writeText(tx.providerReference!);
+  1097→                            notify("success", "Receipt copied to clipboard.");
+  1098→                          }}>
+  1099→                            {tx.providerReference}
+  1100→                          </span>
+  1101→                        ) : tx.checkoutRequestId ? (
+  1102→                          <span
+  1103→                            className="copy-pill"
+  1104→                            style={{ fontFamily: "monospace", fontSize: "10px" }}
+  1105→                            title="Click to copy CheckoutRequestID"
+  1106→                            onClick={() => {
+  1107→                              navigator.clipboard.writeText(tx.checkoutRequestId!);
+  1108→                              notify("success", "CheckoutRequestID copied to clipboard.");
+  1109→                            }}
+  1110→                          >
+  1111→                            {tx.checkoutRequestId.slice(0, 16)}...
+  1112→                          </span>
+  1113→                        ) : (
+  1114→                          <span className="muted">—</span>
+  1115→                        )}
+  1116→                      </td>
+  1117→                      <td>
+  1118→                        <span className={`status ${tx.status === "succeeded" ? "status-active" : tx.status === "failed" ? "status-closed" : "status-provisioning"}`}>
+  1119→                          {tx.status}
+  1120→                        </span>
+  1121→                      </td>
+  1122→                      <td>
+  1123→                        <small>{new Date(tx.createdAt).toLocaleDateString()}</small>
+  1124→                        <small className="muted">{new Date(tx.createdAt).toLocaleTimeString()}</small>
+  1125→                      </td>
+  1126→                      <td>
+  1127→                        <div style={{ display: "flex", gap: "6px" }}>
+  1128→                          {tx.checkoutRequestId && (
+  1129→                            <button
+  1130→                              className="secondary-btn-sm"
+  1131→                              onClick={() => {
+  1132→                                setStkQueryCheckoutId(tx.checkoutRequestId!);
+  1133→                                setStkQueryResult(null);
+  1134→                                setShowStkQueryModal(true);
+  1135→                              }}
+  1136→                              title="Query Safaricom STK Push Status"
+  1137→                            >
+  1138→                              STK Query
+  1139→                            </button>
+  1140→                          )}
+  1141→                          {Boolean(tx.rawCallback) && (
+  1142→                            <button
+  1143→                              className="secondary-btn-sm"
+  1144→                              onClick={() => setInspectCallback(tx.rawCallback)}
+  1145→                              title="View raw gateway callback"
+  1146→                            >
+  1147→                              Payload
+  1148→                            </button>
+  1149→                          )}
+  1150→                          <button
+  1151→                            className="secondary-btn-sm"
+  1152→                            style={{ fontWeight: 600, color: "var(--green)" }}
+  1153→                            onClick={() => {
+  1154→                              setReconcileTarget(tx);
+  1155→                              setReconcileAction(tx.status === "succeeded" ? "mark_failed" : "mark_succeeded");
+  1156→                              setReconcileRef(tx.providerReference || "");
+  1157→                            }}
+  1158→                          >
+  1159→                            Reconcile
+  1160→                          </button>
+  1161→                        </div>
+  1162→                      </td>
+  1163→                    </tr>
+  1164→                  ))
+  1165→                )}
+  1166→              </tbody>
+  1167→            </table>
+  1168→          </div>
+  1169→        </section>
+  1170→      )}
+  1171→
+  1172→      {/* ─── TAB 3: DNS & CUSTOM DOMAINS ───────────────────────────────────────── */}
+  1173→      {activeTab === "domains" && (
+  1174→        <section className="panel">
+  1175→          <div className="panel-head">
+  1176→            <div>
+  1177→              <p className="eyebrow">CUSTOM DOMAINS & DNS VERIFICATION</p>
+  1178→              <h2>DNS Diagnostic & Domain Rescue</h2>
+  1179→              <p className="muted">
+  1180→                Run live DNS queries on client hostnames, verify TXT challenge records, and execute platform force-verification overrides.
+  1181→              </p>
+  1182→            </div>
+  1183→            <button className="secondary" onClick={loadDomains} style={{ fontSize: "11px", padding: "8px 14px" }}>
+  1184→              ↻ Refresh Domains
+  1185→            </button>
+  1186→          </div>
+  1187→
+  1188→          <div className="diag-card">
+  1189→            <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Live DNS Diagnostic Tool</h3>
+  1190→            <p className="muted" style={{ margin: "0 0 12px", fontSize: "12px" }}>
+  1191→              Enter any custom hostname to query real-time TXT, A, and CNAME DNS propagation:
+  1192→            </p>
+  1193→            <div style={{ display: "flex", gap: "8px", maxWidth: "600px" }}>
+  1194→              <input
+  1195→                type="text"
+  1196→                placeholder="e.g. church.example.org"
+  1197→                value={dnsDiagnoseHost}
+  1198→                onChange={(e) => setDnsDiagnoseHost(e.target.value)}
+  1199→                style={{ flex: 1, padding: "8px 12px", border: "1px solid var(--line)", borderRadius: "4px" }}
+  1200→              />
+  1201→              <button
+  1202→                className="primary"
+  1203→                onClick={() => handleRunDnsDiagnosis(dnsDiagnoseHost)}
+  1204→                disabled={!dnsDiagnoseHost || diagnosingDns}
+  1205→                style={{ fontSize: "12px", padding: "8px 16px" }}
+  1206→              >
+  1207→                {diagnosingDns ? "Querying DNS..." : "Run Diagnostic"}
+  1208→              </button>
+  1209→            </div>
+  1210→
+  1211→            {dnsReport && (
+  1212→              <div style={{ marginTop: "16px", padding: "14px", background: "#fff", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1213→                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+  1214→                  <strong>DNS Report for {dnsReport.hostname}</strong>
+  1215→                  <span className={`status ${dnsReport.tokenMatched ? "status-active" : "status-closed"}`}>
+  1216→                    {dnsReport.tokenMatched ? "TOKEN MATCHED" : "TOKEN NOT MATCHED"}
+  1217→                  </span>
+  1218→                </div>
+  1219→
+  1220→                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginTop: "12px", fontSize: "12px" }}>
+  1221→                  <div>
+  1222→                    <span className="muted" style={{ fontWeight: 600 }}>Challenge TXT Host:</span>
+  1223→                    <p style={{ margin: "2px 0 6px", fontFamily: "monospace" }}>{dnsReport.challengeHostname}</p>
+  1224→                    <span className="muted" style={{ fontWeight: 600 }}>TXT Records Found:</span>
+  1225→                    <pre className="code-preview" style={{ maxHeight: "90px", margin: "4px 0" }}>
+  1226→                      {dnsReport.challengeTxtRecords.length ? dnsReport.challengeTxtRecords.join("\n") : "(None)"}
+  1227→                    </pre>
+  1228→                  </div>
+  1229→                  <div>
+  1230→                    <span className="muted" style={{ fontWeight: 600 }}>Resolved A Records:</span>
+  1231→                    <p style={{ margin: "2px 0 6px", fontFamily: "monospace" }}>
+  1232→                      {dnsReport.aRecords.length ? dnsReport.aRecords.join(", ") : "(None)"}
+  1233→                    </p>
+  1234→                    <span className="muted" style={{ fontWeight: 600 }}>Resolved CNAME:</span>
+  1235→                    <p style={{ margin: "2px 0 6px", fontFamily: "monospace" }}>
+  1236→                      {dnsReport.cnameRecords.length ? dnsReport.cnameRecords.join(", ") : "(None)"}
+  1237→                    </p>
+  1238→                  </div>
+  1239→                </div>
+  1240→
+  1241→                {dnsReport.issues.length > 0 && (
+  1242→                  <div style={{ marginTop: "10px" }}>
+  1243→                    <span style={{ color: "var(--red)", fontWeight: 600, fontSize: "11px" }}>DETECTED ISSUES:</span>
+  1244→                    <ul className="diag-list issues">
+  1245→                      {dnsReport.issues.map((issue, idx) => <li key={idx}>{issue}</li>)}
+  1246→                    </ul>
+  1247→                  </div>
+  1248→                )}
+  1249→
+  1250→                {dnsReport.recommendations.length > 0 && (
+  1251→                  <div style={{ marginTop: "10px" }}>
+  1252→                    <span style={{ color: "var(--green)", fontWeight: 600, fontSize: "11px" }}>RECOMMENDED CLIENT ACTIONS:</span>
+  1253→                    <ul className="diag-list recommendations">
+  1254→                      {dnsReport.recommendations.map((rec, idx) => <li key={idx}>{rec}</li>)}
+  1255→                    </ul>
+  1256→                  </div>
+  1257→                )}
+  1258→              </div>
+  1259→            )}
+  1260→          </div>
+  1261→
+  1262→          <div className="table-wrap" style={{ marginTop: "24px" }}>
+  1263→            <table>
+  1264→              <thead>
+  1265→                <tr>
+  1266→                  <th>WORKSPACE</th>
+  1267→                  <th>HOSTNAME</th>
+  1268→                  <th>STATUS</th>
+  1269→                  <th>VERIFIED AT</th>
+  1270→                  <th>CREATED AT</th>
+  1271→                  <th>ACTIONS</th>
+  1272→                </tr>
+  1273→              </thead>
+  1274→              <tbody>
+  1275→                {loadingDomains ? (
+  1276→                  <tr><td colSpan={6} className="empty">Loading tenant domains...</td></tr>
+  1277→                ) : domainItems.length === 0 ? (
+  1278→                  <tr><td colSpan={6} className="empty">No custom domains configured.</td></tr>
+  1279→                ) : (
+  1280→                  domainItems.map((dom) => (
+  1281→                    <tr key={dom.id}>
+  1282→                      <td>
+  1283→                        <strong>{dom.tenant_name}</strong>
+  1284→                        <small className="muted">{dom.tenant_slug}</small>
+  1285→                      </td>
+  1286→                      <td>
+  1287→                        <strong style={{ fontFamily: "monospace" }}>{dom.hostname}</strong>
+  1288→                      </td>
+  1289→                      <td>
+  1290→                        <span className={`status ${dom.status === "active" ? "status-active" : dom.status === "disabled" ? "status-closed" : "status-provisioning"}`}>
+  1291→                          {dom.status}
+  1292→                        </span>
+  1293→                      </td>
+  1294→                      <td>
+  1295→                        {dom.verified_at ? (
+  1296→                          <small style={{ color: "var(--green)" }}>{new Date(dom.verified_at).toLocaleDateString()}</small>
+  1297→                        ) : (
+  1298→                          <span className="muted">Unverified</span>
+  1299→                        )}
+  1300→                      </td>
+  1301→                      <td>
+  1302→                        <small>{new Date(dom.created_at).toLocaleDateString()}</small>
+  1303→                      </td>
+  1304→                      <td>
+  1305→                        <div style={{ display: "flex", gap: "6px" }}>
+  1306→                          <button
+  1307→                            className="secondary-btn-sm"
+  1308→                            onClick={() => handleRunDnsDiagnosis(dom.hostname, dom.id)}
+  1309→                            title="Query DNS records"
+  1310→                          >
+  1311→                            Diagnose
+  1312→                          </button>
+  1313→                          {dom.status !== "active" && (
+  1314→                            <button
+  1315→                              className="secondary-btn-sm"
+  1316→                              style={{ color: "var(--green)", fontWeight: 600 }}
+  1317→                              onClick={() => {
+  1318→                                setForceVerifyDomainId(dom.id);
+  1319→                                setForceVerifyReason("");
+  1320→                              }}
+  1321→                              title="Superadmin Override: Activate without TXT check"
+  1322→                            >
+  1323→                              Force Verify
+  1324→                            </button>
+  1325→                          )}
+  1326→                          <button
+  1327→                            className="secondary-btn-sm"
+  1328→                            onClick={() => handleToggleDomainStatus(dom.id, dom.status)}
+  1329→                          >
+  1330→                            {dom.status === "disabled" ? "Enable" : "Disable"}
+  1331→                          </button>
+  1332→                        </div>
+  1333→                      </td>
+  1334→                    </tr>
+  1335→                  ))
+  1336→                )}
+  1337→              </tbody>
+  1338→            </table>
+  1339→          </div>
+  1340→        </section>
+  1341→      )}
+  1342→
+  1343→      {/* ─── TAB 4: USER & AUTH RESCUE ─────────────────────────────────────────── */}
+  1344→      {activeTab === "users" && (
+  1345→        <section className="panel">
+  1346→          <div className="panel-head">
+  1347→            <div>
+  1348→              <p className="eyebrow">IDENTITY, ACCOUNT LOCKOUTS & CREDENTIAL RESCUE</p>
+  1349→              <h2>User & Auth Rescue Tool</h2>
+  1350→              <p className="muted">
+  1351→                Search users across all organizations, force-verify accounts with bouncing email, generate working emergency password reset links, and revoke active sessions.
+  1352→              </p>
+  1353→            </div>
+  1354→            <button className="secondary" onClick={loadUsers} style={{ fontSize: "11px", padding: "8px 14px" }}>
+  1355→              ↻ Refresh Directory
+  1356→            </button>
+  1357→          </div>
+  1358→
+  1359→          <div className="filters">
+  1360→            <input
+  1361→              type="search"
+  1362→              placeholder="Search user by email or name..."
+  1363→              value={userSearch}
+  1364→              onChange={(e) => setUserSearch(e.target.value)}
+  1365→            />
+  1366→            <button className="primary" onClick={loadUsers}>Search</button>
+  1367→          </div>
+  1368→
+  1369→          <div className="table-wrap">
+  1370→            <table>
+  1371→              <thead>
+  1372→                <tr>
+  1373→                  <th>USER</th>
+  1374→                  <th>EMAIL VERIFIED</th>
+  1375→                  <th>ORGANIZATIONS & ROLES</th>
+  1376→                  <th>ACTIVE SESSIONS</th>
+  1377→                  <th>CREATED</th>
+  1378→                  <th>EMERGENCY RESCUE ACTIONS</th>
+  1379→                </tr>
+  1380→              </thead>
+  1381→              <tbody>
+  1382→                {loadingUsers ? (
+  1383→                  <tr><td colSpan={6} className="empty">Loading user directory...</td></tr>
+  1384→                ) : userItems.length === 0 ? (
+  1385→                  <tr><td colSpan={6} className="empty">No users found matching query.</td></tr>
+  1386→                ) : (
+  1387→                  userItems.map((user) => (
+  1388→                    <tr key={user.id}>
+  1389→                      <td>
+  1390→                        <strong>{user.name}</strong>
+  1391→                        <small>{user.email}</small>
+  1392→                      </td>
+  1393→                      <td>
+  1394→                        {user.emailVerified ? (
+  1395→                          <span className="status status-active">Verified</span>
+  1396→                        ) : (
+  1397→                          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+  1398→                            <span className="status status-closed">Unverified</span>
+  1399→                            <button
+  1400→                              className="secondary-btn-sm"
+  1401→                              style={{ color: "var(--green)", fontWeight: 600 }}
+  1402→                              onClick={() => handleForceVerifyEmail(user.id)}
+  1403→                              title="Force set emailVerified to true"
+  1404→                            >
+  1405→                              Force Verify
+  1406→                            </button>
+  1407→                          </div>
+  1408→                        )}
+  1409→                      </td>
+  1410→                      <td>
+  1411→                        {user.memberships.length ? (
+  1412→                          user.memberships.map((m, idx) => (
+  1413→                            <div key={idx} style={{ fontSize: "11px" }}>
+  1414→                              <strong>{m.organizationName}</strong>: <span className="muted">{m.role}</span>
+  1415→                            </div>
+  1416→                          ))
+  1417→                        ) : (
+  1418→                          <span className="muted">No workspace assigned</span>
+  1419→                        )}
+  1420→                      </td>
+  1421→                      <td>
+  1422→                        <strong>{user.activeSessionsCount} active</strong>
+  1423→                      </td>
+  1424→                      <td>
+  1425→                        <small>{new Date(user.createdAt).toLocaleDateString()}</small>
+  1426→                      </td>
+  1427→                      <td>
+  1428→                        <div style={{ display: "flex", gap: "6px" }}>
+  1429→                          <button
+  1430→                            className="secondary-btn-sm"
+  1431→                            style={{ fontWeight: 600 }}
+  1432→                            onClick={() => handleEmergencyResetLink(user.id)}
+  1433→                            title="Generate working one-time reset link"
+  1434→                          >
+  1435→                            🔑 Reset Link
+  1436→                          </button>
+  1437→                          <button
+  1438→                            className="secondary-btn-sm"
+  1439→                            style={{ color: "var(--red)" }}
+  1440→                            onClick={() => handleRevokeSessions(user.id)}
+  1441→                            title="Terminate all active user sessions"
+  1442→                          >
+  1443→                            Revoke Sessions
+  1444→                          </button>
+  1445→                        </div>
+  1446→                      </td>
+  1447→                    </tr>
+  1448→                  ))
+  1449→                )}
+  1450→              </tbody>
+  1451→            </table>
+  1452→          </div>
+  1453→        </section>
+  1454→      )}
+  1455→
+  1456→      {/* ─── TAB 5: TENANTS, STATUS & MODULE OVERRIDES ─────────────────────────── */}
+  1457→      {activeTab === "tenants" && (
+  1458→        <section className="panel">
+  1459→          <div className="panel-head">
+  1460→            <div>
+  1461→              <p className="eyebrow">DISASTER RECOVERY & TENANT CONTROL PLANE</p>
+  1462→              <h2>Workspace Status, Maintenance & Module Overrides</h2>
+  1463→              <p className="muted">
+  1464→                Override tenant status (active/suspended/archived), broadcast maintenance banners, inspect and toggle full module entitlements, and generate disaster recovery snapshots.
+  1465→              </p>
+  1466→            </div>
+  1467→            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+  1468→              <select
+  1469→                value={selectedTenantId}
+  1470→                onChange={(e) => setSelectedTenantId(e.target.value)}
+  1471→                style={{ padding: "8px 12px", border: "1px solid var(--line)", borderRadius: "4px", fontSize: "12px" }}
+  1472→              >
+  1473→                {initialTenants.map((t) => (
+  1474→                  <option key={t.id} value={t.id}>
+  1475→                    {t.name} ({t.slug})
+  1476→                  </option>
+  1477→                ))}
+  1478→              </select>
+  1479→              <button
+  1480→                className="secondary"
+  1481→                onClick={handleDownloadRecoveryExport}
+  1482→                disabled={exportingRecovery}
+  1483→                style={{ fontSize: "11px", padding: "8px 14px" }}
+  1484→                title="Download complete disaster recovery dump for this workspace"
+  1485→              >
+  1486→                {exportingRecovery ? "Exporting..." : "📥 Backup Snapshot JSON"}
+  1487→              </button>
+  1488→            </div>
+  1489→          </div>
+  1490→
+  1491→          {loadingTenantHealth ? (
+  1492→            <div className="empty" style={{ margin: "30px 0" }}>Loading tenant telemetry...</div>
+  1493→          ) : tenantHealth ? (
+  1494→            <div style={{ marginTop: "20px", display: "grid", gap: "20px" }}>
+  1495→              {/* Telemetry Grid */}
+  1496→              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px" }}>
+  1497→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1498→                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+  1499→                    <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>WORKSPACE STATUS</span>
+  1500→                    <button
+  1501→                      className="secondary-btn-sm"
+  1502→                      style={{ fontSize: "10px", padding: "2px 6px" }}
+  1503→                      onClick={() => setShowStatusModal(true)}
+  1504→                    >
+  1505→                      Change
+  1506→                    </button>
+  1507→                  </div>
+  1508→                  <p style={{ margin: "8px 0 0" }}>
+  1509→                    <span className={`status-pill ${tenantHealth.tenant.status}`}>
+  1510→                      {tenantHealth.tenant.status.toUpperCase()}
+  1511→                    </span>
+  1512→                  </p>
+  1513→                </div>
+  1514→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1515→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>DATABASE BINDING TIER</span>
+  1516→                  <p style={{ fontSize: "16px", fontWeight: 700, margin: "4px 0 0" }}>
+  1517→                    {tenantHealth.binding.tier.toUpperCase()} ({tenantHealth.binding.state})
+  1518→                  </p>
+  1519→                </div>
+  1520→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1521→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>SCHEMA VERSION</span>
+  1522→                  <p style={{ fontSize: "12px", fontFamily: "monospace", margin: "4px 0 0" }}>
+  1523→                    {tenantHealth.binding.schema_version || "current"}
+  1524→                  </p>
+  1525→                </div>
+  1526→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1527→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>TOTAL GIVING / ORDERS</span>
+  1528→                  <p style={{ fontSize: "18px", fontWeight: 700, margin: "4px 0 0", color: "var(--green)" }}>
+  1529→                    {tenantHealth.donations.count} transactions
+  1530→                  </p>
+  1531→                </div>
+  1532→              </div>
+  1533→
+  1534→              {/* Emergency Maintenance Mode */}
+  1535→              <div className="diag-card">
+  1536→                <h3 style={{ margin: "0 0 6px", fontSize: "15px" }}>Emergency Public Maintenance Mode</h3>
+  1537→                <p className="muted" style={{ margin: "0 0 16px", fontSize: "12px" }}>
+  1538→                  When enabled, public visitors to this tenant's storefront or church portal will see a clean maintenance banner.
+  1539→                </p>
+  1540→                <form onSubmit={handleSaveMaintenance} style={{ display: "grid", gap: "12px", maxWidth: "600px" }}>
+  1541→                  <label style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }}>
+  1542→                    <input
+  1543→                      type="checkbox"
+  1544→                      checked={maintenanceEnabled}
+  1545→                      onChange={(e) => setMaintenanceEnabled(e.target.checked)}
+  1546→                      style={{ width: "18px", height: "18px", accentColor: "var(--green)" }}
+  1547→                    />
+  1548→                    <strong>Enable Workspace Maintenance Mode</strong>
+  1549→                  </label>
+  1550→
+  1551→                  <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
+  1552→                    Custom Announcement Message:
+  1553→                    <textarea
+  1554→                      rows={2}
+  1555→                      value={maintenanceMessage}
+  1556→                      onChange={(e) => setMaintenanceMessage(e.target.value)}
+  1557→                      placeholder="e.g. We are performing scheduled database upgrades. Services will resume at 2:00 PM."
+  1558→                      style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: "4px", font: "inherit", fontSize: "12px" }}
+  1559→                    />
+  1560→                  </label>
+  1561→
+  1562→                  <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
+  1563→                    Audited Reason (Required):
+  1564→                    <input
+  1565→                      type="text"
+  1566→                      value={maintenanceReason}
+  1567→                      onChange={(e) => setMaintenanceReason(e.target.value)}
+  1568→                      placeholder="e.g. Routine maintenance or client requested downtime"
+  1569→                      required
+  1570→                      style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: "4px", font: "inherit", fontSize: "12px" }}
+  1571→                    />
+  1572→                  </label>
+  1573→
+  1574→                  <button
+  1575→                    type="submit"
+  1576→                    className="primary"
+  1577→                    disabled={savingMaintenance}
+  1578→                    style={{ justifySelf: "start", fontSize: "12px", padding: "8px 16px" }}
+  1579→                  >
+  1580→                    {savingMaintenance ? "Saving..." : "Save Maintenance Mode"}
+  1581→                  </button>
+  1582→                </form>
+  1583→              </div>
+  1584→
+  1585→              {/* Full Module Entitlements Catalog Grid */}
+  1586→              <div className="diag-card">
+  1587→                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+  1588→                  <div>
+  1589→                    <h3 style={{ margin: "0 0 4px", fontSize: "15px" }}>Tenant Module Entitlements & Overrides</h3>
+  1590→                    <p className="muted" style={{ margin: 0, fontSize: "12px" }}>
+  1591→                      Inspect all platform catalog modules. Superadmin can break-glass override any module state regardless of tier.
+  1592→                    </p>
+  1593→                  </div>
+  1594→                  <button
+  1595→                    className="secondary"
+  1596→                    onClick={() => loadTenantModules(selectedTenantId)}
+  1597→                    style={{ fontSize: "11px", padding: "6px 12px" }}
+  1598→                  >
+  1599→                    ↻ Refresh Modules
+  1600→                  </button>
+  1601→                </div>
+  1602→
+  1603→                <div className="table-wrap">
+  1604→                  <table>
+  1605→                    <thead>
+  1606→                      <tr>
+  1607→                        <th>MODULE NAME & ID</th>
+  1608→                        <th>CATEGORY</th>
+  1609→                        <th>TIER</th>
+  1610→                        <th>CATALOG DEFAULT</th>
+  1611→                        <th>EFFECTIVE STATUS</th>
+  1612→                        <th>ACTIONS</th>
+  1613→                      </tr>
+  1614→                    </thead>
+  1615→                    <tbody>
+  1616→                      {loadingTenantModules ? (
+  1617→                        <tr><td colSpan={6} className="empty">Loading modules catalog...</td></tr>
+  1618→                      ) : tenantModules.length === 0 ? (
+  1619→                        <tr><td colSpan={6} className="empty">No module catalog records found.</td></tr>
+  1620→                      ) : (
+  1621→                        tenantModules.map((mod) => (
+  1622→                          <tr key={mod.id}>
+  1623→                            <td>
+  1624→                              <strong>{mod.name}</strong>
+  1625→                              <small className="mono-id">{mod.id}</small>
+  1626→                            </td>
+  1627→                            <td>
+  1628→                              <span style={{ textTransform: "capitalize", fontSize: "11px" }}>{mod.category}</span>
+  1629→                            </td>
+  1630→                            <td>
+  1631→                              <span style={{ font: "10px ui-monospace,monospace", textTransform: "uppercase" }}>{mod.tier}</span>
+  1632→                            </td>
+  1633→                            <td>
+  1634→                              <small>{mod.defaultEnabled ? "Enabled by Default" : "Disabled by Default"}</small>
+  1635→                            </td>
+  1636→                            <td>
+  1637→                              <span className={`status ${mod.effectiveEnabled ? "status-active" : "status-closed"}`}>
+  1638→                                {mod.effectiveEnabled ? "Active" : "Disabled"}
+  1639→                              </span>
+  1640→                              {mod.hasOverride && (
+  1641→                                <span style={{ marginLeft: "6px", font: "9px ui-monospace,monospace", background: "#fef3c7", color: "#92400e", padding: "2px 5px", borderRadius: "3px" }}>
+  1642→                                  OVERRIDE
+  1643→                                </span>
+  1644→                              )}
+  1645→                            </td>
+  1646→                            <td>
+  1647→                              <button
+  1648→                                className="secondary-btn-sm"
+  1649→                                style={{ color: mod.effectiveEnabled ? "var(--red)" : "var(--green)", fontWeight: 600 }}
+  1650→                                onClick={() => handleForceModuleOverride(mod.id, !mod.effectiveEnabled)}
+  1651→                              >
+  1652→                                {mod.effectiveEnabled ? "Force Disable" : "Force Enable"}
+  1653→                              </button>
+  1654→                            </td>
+  1655→                          </tr>
+  1656→                        ))
+  1657→                      )}
+  1658→                    </tbody>
+  1659→                  </table>
+  1660→                </div>
+  1661→              </div>
+  1662→            </div>
+  1663→          ) : (
+  1664→            <div className="empty">Select a workspace to view health and recovery tooling.</div>
+  1665→          )}
+  1666→        </section>
+  1667→      )}
+  1668→
+  1669→      {/* ─── TAB 6: MIGRATIONS & SCHEMA INSPECTOR ─────────────────────────────── */}
+  1670→      {activeTab === "migrations" && (
+  1671→        <section className="panel">
+  1672→          <div className="panel-head">
+  1673→            <div>
+  1674→              <p className="eyebrow">DATABASE SCHEMA & MIGRATION GOVERNANCE</p>
+  1675→              <h2>Database Migrations & Schema Inspector</h2>
+  1676→              <p className="muted">
+  1677→                Inspect applied database schema versions, detect lagging tenant database bindings, verify migrations parity, and trigger alignment.
+  1678→              </p>
+  1679→            </div>
+  1680→            <div className="panel-actions">
+  1681→              <button
+  1682→                className="secondary"
+  1683→                onClick={handleSyncTenantBindings}
+  1684→                disabled={syncingBindings}
+  1685→                style={{ fontSize: "11px", padding: "8px 14px" }}
+  1686→              >
+  1687→                {syncingBindings ? "Syncing..." : "⚡ Align Tenant Bindings"}
+  1688→              </button>
+  1689→              <button className="secondary" onClick={loadMigrations} style={{ fontSize: "11px", padding: "8px 14px" }}>
+  1690→                ↻ Refresh Status
+  1691→              </button>
+  1692→            </div>
+  1693→          </div>
+  1694→
+  1695→          {loadingMigrations ? (
+  1696→            <div className="empty" style={{ margin: "30px 0" }}>Querying migration registry and connection pools...</div>
+  1697→          ) : migrationsData ? (
+  1698→            <div style={{ marginTop: "20px", display: "grid", gap: "20px" }}>
+  1699→              {/* Telemetry Summary */}
+  1700→              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px" }}>
+  1701→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1702→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>PLATFORM SCHEMA VERSION</span>
+  1703→                  <p style={{ fontSize: "12px", fontFamily: "monospace", margin: "6px 0 0", color: "var(--green)", fontWeight: 700 }}>
+  1704→                    {migrationsData.currentPlatformSchemaVersion}
+  1705→                  </p>
+  1706→                </div>
+  1707→                <div style={{ padding: "14px", background: migrationsData.isUpToDate ? "#f8faf7" : "#fff8e9", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1708→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>MIGRATIONS STATUS</span>
+  1709→                  <p style={{ fontSize: "20px", fontWeight: 700, margin: "4px 0 0", color: migrationsData.isUpToDate ? "var(--green)" : "#8c6419" }}>
+  1710→                    {migrationsData.appliedCount} / {migrationsData.totalRequired} Applied
+  1711→                  </p>
+  1712→                </div>
+  1713→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1714→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>PENDING MIGRATIONS</span>
+  1715→                  <p style={{ fontSize: "20px", fontWeight: 700, margin: "4px 0 0", color: migrationsData.pendingCount > 0 ? "var(--red)" : "inherit" }}>
+  1716→                    {migrationsData.pendingCount}
+  1717→                  </p>
+  1718→                </div>
+  1719→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1720→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>DB POOL CLIENTS</span>
+  1721→                  <p style={{ fontSize: "18px", fontWeight: 700, margin: "4px 0 0" }}>
+  1722→                    {migrationsData.poolStatus.totalCount} total ({migrationsData.poolStatus.idleCount} idle)
+  1723→                  </p>
+  1724→                </div>
+  1725→              </div>
+  1726→
+  1727→              {/* Tenant Bindings Distribution */}
+  1728→              <div className="diag-card">
+  1729→                <h3 style={{ margin: "0 0 6px", fontSize: "14px" }}>Tenant Database Bindings Alignment</h3>
+  1730→                <p className="muted" style={{ margin: "0 0 14px", fontSize: "12px" }}>
+  1731→                  Tracks the schema release marker recorded in each workspace's database binding:
+  1732→                </p>
+  1733→                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+  1734→                  {migrationsData.tenantBindingsSummary.map((b, idx) => (
+  1735→                    <div
+  1736→                      key={idx}
+  1737→                      style={{
+  1738→                        padding: "10px 14px",
+  1739→                        border: "1px solid var(--line)",
+  1740→                        borderRadius: "6px",
+  1741→                        background: b.isCurrent ? "#f0f6f2" : "#fff8e9",
+  1742→                      }}
+  1743→                    >
+  1744→                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+  1745→                        <span style={{ fontFamily: "monospace", fontSize: "12px", fontWeight: 600 }}>{b.schemaVersion}</span>
+  1746→                        <span className={`status ${b.isCurrent ? "status-active" : "status-provisioning"}`}>
+  1747→                          {b.isCurrent ? "ALIGNED" : "LAGGING"}
+  1748→                        </span>
+  1749→                      </div>
+  1750→                      <small className="muted" style={{ display: "block", marginTop: "4px" }}>
+  1751→                        {b.count} workspace(s) on this release
+  1752→                      </small>
+  1753→                    </div>
+  1754→                  ))}
+  1755→                </div>
+  1756→              </div>
+  1757→
+  1758→              {/* Full Migrations Parity Table */}
+  1759→              <div className="table-wrap">
+  1760→                <table>
+  1761→                  <thead>
+  1762→                    <tr>
+  1763→                      <th>#</th>
+  1764→                      <th>MIGRATION SCRIPT</th>
+  1765→                      <th>STATUS</th>
+  1766→                      <th>APPLIED AT</th>
+  1767→                    </tr>
+  1768→                  </thead>
+  1769→                  <tbody>
+  1770→                    {migrationsData.migrations.map((m, idx) => (
+  1771→                      <tr key={m.version}>
+  1772→                        <td style={{ color: "var(--muted)", font: "10px ui-monospace,monospace" }}>{idx + 1}</td>
+  1773→                        <td>
+  1774→                          <strong style={{ fontFamily: "monospace" }}>{m.version}</strong>
+  1775→                        </td>
+  1776→                        <td>
+  1777→                          {m.applied ? (
+  1778→                            <span className="badge-applied">✓ Applied</span>
+  1779→                          ) : (
+  1780→                            <span className="badge-missing">⚠ Pending</span>
+  1781→                          )}
+  1782→                        </td>
+  1783→                        <td>
+  1784→                          {m.appliedAt ? (
+  1785→                            <small>{new Date(m.appliedAt).toLocaleString()}</small>
+  1786→                          ) : (
+  1787→                            <span className="muted">—</span>
+  1788→                          )}
+  1789→                        </td>
+  1790→                      </tr>
+  1791→                    ))}
+  1792→                  </tbody>
+  1793→                </table>
+  1794→              </div>
+  1795→            </div>
+  1796→          ) : (
+  1797→            <div className="empty">Could not load migration telemetry.</div>
+  1798→          )}
+  1799→        </section>
+  1800→      )}
+  1801→
+  1802→      {/* ─── TAB 7: STORAGE & ASSET QUOTAS ─────────────────────────────────────── */}
+  1803→      {activeTab === "storage" && (
+  1804→        <section className="panel">
+  1805→          <div className="panel-head">
+  1806→            <div>
+  1807→              <p className="eyebrow">MEDIA STORAGE & TENANT ASSET GOVERNANCE</p>
+  1808→              <h2>Storage & Asset Quota Inspector</h2>
+  1809→              <p className="muted">
+  1810→                Inspect media consumption per workspace, monitor high-resolution banner and photo storage, and adjust tenant asset quotas.
+  1811→              </p>
+  1812→            </div>
+  1813→            <button className="secondary" onClick={loadStorageUsage} style={{ fontSize: "11px", padding: "8px 14px" }}>
+  1814→              ↻ Refresh Storage Telemetry
+  1815→            </button>
+  1816→          </div>
+  1817→
+  1818→          {loadingStorage ? (
+  1819→            <div className="empty" style={{ margin: "30px 0" }}>Scanning storage driver and tenant assets...</div>
+  1820→          ) : storageData ? (
+  1821→            <div style={{ marginTop: "20px", display: "grid", gap: "20px" }}>
+  1822→              {/* Storage Summary */}
+  1823→              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px" }}>
+  1824→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1825→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>ACTIVE STORAGE DRIVER</span>
+  1826→                  <p style={{ fontSize: "18px", fontWeight: 700, margin: "4px 0 0", textTransform: "uppercase" }}>
+  1827→                    {storageData.driver} STORAGE
+  1828→                  </p>
+  1829→                  <small className="muted">{storageData.driver === "s3" ? "Object Storage (S3 API)" : "Local Filesystem Media"}</small>
+  1830→                </div>
+  1831→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1832→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>DEFAULT WORKSPACE QUOTA</span>
+  1833→                  <p style={{ fontSize: "20px", fontWeight: 700, margin: "4px 0 0", color: "var(--green)" }}>
+  1834→                    {storageData.defaultQuotaMb} MB
+  1835→                  </p>
+  1836→                  <small className="muted">Applied to all standard tier workspaces</small>
+  1837→                </div>
+  1838→                <div style={{ padding: "14px", background: "#f8faf7", border: "1px solid var(--line)", borderRadius: "6px" }}>
+  1839→                  <span className="muted" style={{ fontSize: "10px", fontWeight: 700 }}>MANAGED WORKSPACES</span>
+  1840→                  <p style={{ fontSize: "20px", fontWeight: 700, margin: "4px 0 0" }}>
+  1841→                    {storageData.totalTenants}
+  1842→                  </p>
+  1843→                  <small className="muted">Active tenant asset containers</small>
+  1844→                </div>
+  1845→              </div>
+  1846→
+  1847→              {/* Tenants Media Usage Table */}
+  1848→              <div className="table-wrap">
+  1849→                <table>
+  1850→                  <thead>
+  1851→                    <tr>
+  1852→                      <th>WORKSPACE</th>
+  1853→                      <th>UPLOADED ASSETS</th>
+  1854→                      <th>ESTIMATED SIZE</th>
+  1855→                      <th>QUOTA LIMIT</th>
+  1856→                      <th>USAGE %</th>
+  1857→                      <th>ACTIONS</th>
+  1858→                    </tr>
+  1859→                  </thead>
+  1860→                  <tbody>
+  1861→                    {storageData.items.length === 0 ? (
+  1862→                      <tr><td colSpan={6} className="empty">No workspaces found.</td></tr>
+  1863→                    ) : (
+  1864→                      storageData.items.map((item) => {
+  1865→                        const fillClass = item.percentUsed > 90 ? "quota-fill-red" : item.percentUsed > 70 ? "quota-fill-amber" : "quota-fill-green";
+  1866→                        return (
+  1867→                          <tr key={item.tenantId}>
+  1868→                            <td>
+  1869→                              <strong>{item.tenantName}</strong>
+  1870→                              <small className="muted">{item.tenantSlug}</small>
+  1871→                            </td>
+  1872→                            <td>
+  1873→                              <strong>{item.assetCount}</strong> <small className="muted">media files</small>
+  1874→                            </td>
+  1875→                            <td>
+  1876→                              <strong>{(item.estimatedSizeBytes / (1024 * 1024)).toFixed(1)} MB</strong>
+  1877→                            </td>
+  1878→                            <td>
+  1879→                              <span style={{ fontWeight: 600 }}>{item.quotaMb} MB</span>
+  1880→                              {item.quotaMb !== storageData.defaultQuotaMb && (
+  1881→                                <span style={{ marginLeft: "6px", font: "9px ui-monospace,monospace", background: "#fef3c7", color: "#92400e", padding: "1px 4px", borderRadius: "3px" }}>
+  1882→                                  CUSTOM
+  1883→                                </span>
+  1884→                              )}
+  1885→                            </td>
+  1886→                            <td style={{ minWidth: "140px" }}>
+  1887→                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px" }}>
+  1888→                                <span>{item.percentUsed}%</span>
+  1889→                              </div>
+  1890→                              <div className="quota-progress-bar">
+  1891→                                <div className={`quota-progress-fill ${fillClass}`} style={{ width: `${item.percentUsed}%` }} />
+  1892→                              </div>
+  1893→                            </td>
+  1894→                            <td>
+  1895→                              <button
+  1896→                                className="secondary-btn-sm"
+  1897→                                onClick={() => {
+  1898→                                  setQuotaTarget(item);
+  1899→                                  setQuotaInputMb(item.quotaMb);
+  1900→                                  setQuotaReason("");
+  1901→                                }}
+  1902→                              >
+  1903→                                Adjust Quota
+  1904→                              </button>
+  1905→                            </td>
+  1906→                          </tr>
+  1907→                        );
+  1908→                      })
+  1909→                    )}
+  1910→                  </tbody>
+  1911→                </table>
+  1912→              </div>
+  1913→            </div>
+  1914→          ) : (
+  1915→            <div className="empty">Could not load storage data.</div>
+  1916→          )}
+  1917→        </section>
+  1918→      )}
+  1919→
+  1920→      {/* ─── TAB 8: RATE LIMITS ─────────────────────────────────────────────────── */}
+  1921→      {activeTab === "ratelimits" && (
+  1922→        <section className="panel">
+  1923→          <div className="panel-head">
+  1924→            <div>
+  1925→              <p className="eyebrow">TRAFFIC CONTROL & ABUSE PROTECTION</p>
+  1926→              <h2>Rate Limiting</h2>
+  1927→              <p className="muted">
+  1928→                Inspect the configured throttling rules for API endpoints and authentication routes.
+  1929→              </p>
+  1930→            </div>
+  1931→            <button className="secondary" onClick={loadRateLimits} style={{ fontSize: "11px", padding: "8px 14px" }}>
+  1932→              ↻ Refresh Policies
+  1933→            </button>
+  1934→          </div>
+  1935→
+  1936→          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", marginTop: "18px" }}>
+  1937→            {/* Manual reset is intentionally unavailable until both stores support it. */}
+  1938→            <div className="diag-card" style={{ margin: 0 }}>
+  1939→              <h3 style={{ margin: "0 0 6px", fontSize: "15px" }}>Manual counter reset unavailable</h3>
+  1940→              <p className="muted" role="status" style={{ margin: "0 0 16px", fontSize: "12px" }}>
+  1941→                Current API and authentication rate-limit stores expire counters automatically but do not expose targeted reset operations.
+  1942→              </p>
+  1943→            </div>
+  1944→
+  1945→            {/* Active Policies Table */}
+  1946→            <div>
+  1947→              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+  1948→                <span className="muted" style={{ fontSize: "11px", fontWeight: 700 }}>ACTIVE RATE LIMIT RULES</span>
+  1949→                <span className="status status-active">ENFORCING</span>
+  1950→              </div>
+  1951→              <div className="table-wrap">
+  1952→                <table>
+  1953→                  <thead>
+  1954→                    <tr>
+  1955→                      <th>PROTECTED ROUTE</th>
+  1956→                      <th>WINDOW</th>
+  1957→                      <th>MAX REQUESTS</th>
+  1958→                      <th>KEY</th>
+  1959→                    </tr>
+  1960→                  </thead>
+  1961→                  <tbody>
+  1962→                    {rateLimitsData?.policies.map((p) => (
+  1963→                      <tr key={p.id}>
+  1964→                        <td>
+  1965→                          <strong style={{ fontFamily: "monospace", fontSize: "11px" }}>{p.route}</strong>
+  1966→                        </td>
+  1967→                        <td>{p.window}</td>
+  1968→                        <td><strong>{p.maxRequests} req</strong></td>
+  1969→                        <td><small className="muted">{p.keyType}</small></td>
+  1970→                      </tr>
+  1971→                    )) ?? (
+  1972→                      <tr><td colSpan={4} className="empty">Loading rate limit policies...</td></tr>
+  1973→                    )}
+  1974→                  </tbody>
+  1975→                </table>
+  1976→              </div>
+  1977→            </div>
+  1978→          </div>
+  1979→        </section>
+  1980→      )}
+  1981→
+  1982→      {/* ─── MODAL: INSPECT NOTIFICATION PAYLOAD ──────────────────────────────── */}
+  1983→      {inspectOutbox && (
+  1984→        <div className="modal-backdrop" onClick={() => setInspectOutbox(null)}>
+  1985→          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: "580px" }}>
+  1986→            <div className="modal-header">
+  1987→              <div>
+  1988→                <p className="eyebrow">DECRYPTED PAYLOAD INSPECTOR</p>
+  1989→                <h2>Outbox Message Details</h2>
+  1990→              </div>
+  1991→              <button className="modal-close" onClick={() => setInspectOutbox(null)}>✕</button>
+  1992→            </div>
+  1993→            <div style={{ marginTop: "16px", display: "grid", gap: "10px", fontSize: "12px" }}>
+  1994→              <div><strong>Recipient:</strong> <span style={{ fontFamily: "monospace" }}>{inspectOutbox.recipient}</span></div>
+  1995→              <div><strong>Channel:</strong> {inspectOutbox.channel.toUpperCase()}</div>
+  1996→              <div><strong>Subject:</strong> {inspectOutbox.subject || "—"}</div>
+  1997→              <div><strong>Template:</strong> <code>{inspectOutbox.template}</code></div>
+  1998→              <div><strong>Idempotency Key:</strong> <span className="mono-id">{inspectOutbox.idempotencyKey}</span></div>
+  1999→              <div>
+  2000→                <strong>Payload Variables:</strong>
+
+[showing lines 1-2000 of 2369; use offset=2001 with limit to continue reading]
