@@ -15,7 +15,7 @@ import {
 import { apiPost } from "@/lib/api-client";
 import { useSession } from "@/lib/store";
 import { toast } from "sonner";
-import { BazionMark } from "@/components/shared/bits";
+import { BazionLogo, BazionMark, BrandLock } from "@/components/shared/bits";
 import { Loader2, ShieldCheck, LayoutDashboard, Headset, ArrowRight, LockKeyhole } from "lucide-react";
 
 // ─── Login ──────────────────────────────────────────────────────────────────
@@ -67,28 +67,33 @@ export function Login() {
           </div>
           <Input id="l-pass" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••" />
         </div>
-        <Button type="submit" size="lg" className="w-full rounded-full" disabled={loading}>
+        <Button
+          type="submit"
+          size="lg"
+          className="bz-shine w-full rounded-full bg-gradient-to-r from-bz-royal to-bz-azure text-white hover:opacity-90"
+          disabled={loading}
+        >
           {loading ? <Loader2 size={16} className="animate-spin" /> : <LockKeyhole size={15} />}
           {loading ? "Signing in…" : "Sign in"}
         </Button>
       </form>
 
-      <div className="mt-6 rounded-2xl border bg-muted/40 p-4">
+      <div className="mt-6 rounded-2xl border border-dashed border-border/80 bg-secondary/30 p-4">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-          <ShieldCheck size={13} className="text-primary" /> DEMO QUICK-ACCESS
+          <ShieldCheck size={13} className="text-bz-azure" /> DEMO QUICK-ACCESS
         </p>
         <div className="mt-3 grid gap-2">
           {quick.map((q) => (
             <button
               key={q.email}
               onClick={(e) => submit(e, q)}
-              className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 text-left text-xs transition-colors hover:border-primary/50 hover:bg-accent/40"
+              className="flex items-center justify-between rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-left text-xs transition-colors hover:border-bz-azure/50 hover:bg-accent/40"
             >
               <span>
                 <span className="font-semibold">{q.label}</span>
                 <span className="ml-2 text-muted-foreground">{q.email}</span>
               </span>
-              <ArrowRight size={13} className="text-primary" />
+              <ArrowRight size={13} className="text-bz-azure" />
             </button>
           ))}
         </div>
@@ -96,7 +101,7 @@ export function Login() {
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
         New to Bazion?{" "}
-        <a href="#/register" className="font-semibold text-primary hover:underline">Create your workspace</a>
+        <a href="#/register" className="font-semibold text-bz-azure hover:underline">Create your workspace</a>
       </p>
     </AuthLayout>
   );
@@ -180,7 +185,12 @@ export function Register() {
           </div>
           <Input id="r-pass" type="password" required autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Create a strong password" />
         </div>
-        <Button type="submit" size="lg" className="w-full rounded-full" disabled={loading}>
+        <Button
+          type="submit"
+          size="lg"
+          className="bz-shine w-full rounded-full bg-gradient-to-r from-bz-royal to-bz-azure text-white hover:opacity-90"
+          disabled={loading}
+        >
           {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={15} />}
           {loading ? "Provisioning…" : "Create workspace"}
         </Button>
@@ -190,7 +200,7 @@ export function Register() {
       </form>
       <p className="mt-5 text-center text-sm text-muted-foreground">
         Already have an account?{" "}
-        <a href="#/login" className="font-semibold text-primary hover:underline">Sign in</a>
+        <a href="#/login" className="font-semibold text-bz-azure hover:underline">Sign in</a>
       </p>
     </AuthLayout>
   );
@@ -200,15 +210,17 @@ export function Register() {
 
 function AuthLayout({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
+    <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
       {/* Brand panel */}
-      <div className="bz-grain relative hidden flex-col justify-between bg-foreground p-12 text-background lg:flex">
-        <a href="#/" className="flex items-center gap-2.5">
-          <BazionMark size={32} className="text-background [&>rect]:fill-background [&>path]:fill-foreground" />
-          <span className="bz-display text-xl font-semibold">Bazion</span>
+      <div className="bz-noise relative hidden flex-col justify-between overflow-hidden p-12 lg:flex">
+        <div className="bz-aurora" aria-hidden />
+        <div className="absolute inset-0 bz-grid" aria-hidden />
+        <a href="#/" className="relative flex items-center gap-2.5">
+          <BrandLock tone="dark" />
         </a>
-        <div className="max-w-md">
-          <h2 className="bz-display text-4xl font-semibold leading-tight">
+        <div className="relative max-w-md">
+          <BazionLogo tone="dark" height={112} className="opacity-95" />
+          <h2 className="bz-display mt-8 text-3xl font-semibold leading-tight">
             One dashboard for your website, systems and care.
           </h2>
           <ul className="mt-8 space-y-4">
@@ -218,23 +230,27 @@ function AuthLayout({ title, sub, children }: { title: string; sub: string; chil
               { icon: Headset, text: "SLA-tracked support with a real human on the other side" },
             ].map((f) => (
               <li key={f.text} className="flex items-start gap-3">
-                <span className="mt-0.5 rounded-lg bg-background/10 p-2">
+                <span className="mt-0.5 rounded-lg bg-bz-azure/15 p-2 text-bz-azure ring-1 ring-bz-azure/25">
                   <f.icon size={16} strokeWidth={1.8} />
                 </span>
-                <span className="text-sm leading-relaxed text-background/80">{f.text}</span>
+                <span className="text-sm leading-relaxed text-muted-foreground">{f.text}</span>
               </li>
             ))}
           </ul>
         </div>
-        <p className="text-xs text-background/50">© 2026 BazionWeb Technologies Ltd · Nairobi</p>
+        <p className="relative text-xs text-muted-foreground/60">© 2026 BazionWeb Technologies Ltd · Nairobi · Frankfurt</p>
       </div>
 
       {/* Form panel */}
       <div className="flex items-center justify-center px-4 py-12 sm:px-8">
         <div className="w-full max-w-md">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
-            <a href="#/"><BazionMark size={30} /></a>
-            <span className="bz-display text-lg font-semibold">Bazion</span>
+            <a href="#/">
+              <BazionMark size={34} tone="dark" />
+            </a>
+            <span className="bz-display text-lg font-semibold">
+              Bazion<span className="text-bz-red">Web</span>
+            </span>
           </div>
           <h1 className="bz-display text-3xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{sub}</p>

@@ -52,3 +52,18 @@ prompt
 server.log
 # Skills directory
 /skills/
+# local env & database
+.env
+.env.local
+db/
+*.db
+*.db-journal
+
+# workspace artifacts
+/tool-results/
+/tests/
+/examples/
+/mini-services/
+.zscripts/
+/download/
+/Caddyfile

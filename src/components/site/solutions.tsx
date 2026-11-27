@@ -6,8 +6,18 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api-client";
-import { SectionHead } from "@/components/site/home";
-import { Globe, ShoppingBag, Church, GraduationCap, Briefcase, HeartHandshake, ArrowRight, Check } from "lucide-react";
+import { Reveal, SectionHead, SpotlightCard, Marquee } from "@/components/site/motion";
+import {
+  Globe,
+  ShoppingBag,
+  Church,
+  GraduationCap,
+  Briefcase,
+  HeartHandshake,
+  ArrowRight,
+  Check,
+  Sparkles,
+} from "lucide-react";
 
 type Solution = {
   id: string; name: string; tagline: string; icon: string; modules: string[];
@@ -15,6 +25,35 @@ type Solution = {
 
 const ICONS: Record<string, typeof Globe> = {
   Globe, ShoppingBag, Church, GraduationCap, Briefcase, HeartHandshake,
+};
+
+// Recommended bundles per vertical (mirrors the commercial stack:
+// build + care + the add-ons each sector actually needs).
+const BUNDLES: Record<string, { items: string[]; note: string }> = {
+  "sme-website": {
+    items: ["Business Website — KSh 59,500", "Hosting Business — KSh 6,900/mo", "Blog engine", "Advanced lead form", "SEO Foundation"],
+    note: "The classic SME stack — live in 2–3 weeks.",
+  },
+  ecommerce: {
+    items: ["Store Growth — KSh 195,000", "Hosting Business — KSh 6,900/mo", "M-Pesa STK + cards", "Order SMS alerts", "Coupons & promos"],
+    note: "Everything a serious Kenyan retailer needs to sell online.",
+  },
+  "church-ministry": {
+    items: ["Professional Website — KSh 99,500", "M-Pesa giving + statements", "Branded SMS sender", "Media & sermons hub", "Care Business — KSh 9,500/mo"],
+    note: "Giving that reconciles itself across every branch.",
+  },
+  "education-records": {
+    items: ["School portal (SIS/UMS)", "Admissions + fee ledger", "PDF report cards", "Bulk SMS to parents", "Care Professional"],
+    note: "From admissions to alumni — one system of record.",
+  },
+  "professional-services": {
+    items: ["Professional Website — KSh 99,500", "Intake & booking system", "Publications library", "Newsletter", "Care Essential"],
+    note: "Book clients and publish authority, from one place.",
+  },
+  "ngo-membership": {
+    items: ["Membership portal", "CRM & donor records", "Programs & reporting", "M-Pesa contributions", "Care Business"],
+    note: "Report to funders with numbers that match to the shilling.",
+  },
 };
 
 const CASES = [
@@ -34,39 +73,54 @@ export function Solutions() {
 
   return (
     <div>
-      <section className="bz-grain border-b">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20">
+      <section className="bz-noise relative overflow-hidden border-b border-border/70 pb-14 pt-14 sm:pb-20 sm:pt-20">
+        <div className="bz-aurora" aria-hidden />
+        <div className="absolute inset-0 bz-grid" aria-hidden />
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
           <div className="max-w-2xl">
-            <span className="bz-kicker">Solutions</span>
-            <h1 className="bz-display mt-3 text-4xl font-semibold sm:text-5xl">Composed for your sector</h1>
-            <p className="mt-4 leading-relaxed text-muted-foreground">
-              The same secure platform, composed into ready solutions — with the modules your organization actually needs,
-              enabled from day one.
-            </p>
+            <Reveal>
+              <span className="bz-kicker">Solutions</span>
+              <h1 className="bz-display mt-3 text-4xl font-semibold sm:text-5xl">
+                Composed for <span className="bz-text-gradient">your sector.</span>
+              </h1>
+              <p className="mt-4 leading-relaxed text-muted-foreground">
+                The same secure platform, composed into ready solutions — with the modules your
+                organization actually needs, enabled from day one. Each vertical ships a recommended
+                bundle at a better price than buying piece by piece.
+              </p>
+            </Reveal>
           </div>
         </div>
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {solutions.map((s, i) => {
+          {(solutions.length ? solutions : Object.keys(BUNDLES).map((id) => ({ id, name: "", tagline: "", icon: "Globe", modules: [] }))).map((s, i) => {
             const Icon = ICONS[s.icon] ?? Globe;
+            const bundle = BUNDLES[s.id];
             return (
-              <motion.div
-                key={s.id}
-                initial="hidden"
-                whileInView="show"
-                viewport={{ once: true }}
-                custom={i}
-                variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { delay: i * 0.06 } } }}
-              >
-                <Card className="bz-card-hover h-full border shadow-xs">
+              <Reveal key={s.id} i={i} className="h-full">
+                <SpotlightCard className="group h-full">
                   <CardContent className="flex h-full flex-col p-6">
-                    <span className="w-fit rounded-xl bg-accent p-3 text-accent-foreground">
+                    <span className="w-fit rounded-xl bg-gradient-to-br from-bz-royal/25 to-bz-cyan/15 p-3 text-bz-azure ring-1 ring-bz-azure/25 transition-transform duration-300 group-hover:scale-110">
                       <Icon size={22} strokeWidth={1.7} />
                     </span>
-                    <h3 className="bz-display mt-4 text-xl font-semibold">{s.name}</h3>
-                    <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{s.tagline}</p>
+                    <h3 className="bz-display mt-4 text-xl font-semibold">{s.name || s.id.replace(/-/g, " ")}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{s.tagline}</p>
+                    {bundle ? (
+                      <div className="mt-4 rounded-xl border border-dashed border-border/80 bg-secondary/30 p-4">
+                        <p className="bz-kicker">Recommended bundle</p>
+                        <ul className="mt-3 space-y-1.5">
+                          {bundle.items.map((it) => (
+                            <li key={it} className="flex items-start gap-2 text-[13px]">
+                              <Check size={13} className="mt-0.5 shrink-0 text-bz-green" />
+                              <span className="text-muted-foreground">{it}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-3 text-xs italic text-muted-foreground/80">{bundle.note}</p>
+                      </div>
+                    ) : null}
                     <div className="mt-4 flex flex-wrap gap-1.5">
                       {s.modules.map((m) => (
                         <Badge key={m} variant="secondary" className="rounded-full text-[11px] font-normal">
@@ -80,47 +134,49 @@ export function Solutions() {
                       </a>
                     </Button>
                   </CardContent>
-                </Card>
-              </motion.div>
+                </SpotlightCard>
+              </Reveal>
             );
           })}
         </div>
       </section>
 
-      <section className="border-t bg-card/60">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-          <SectionHead kicker="Proof" title="Selected work" />
+      <section className="border-y border-border/70 bg-secondary/20 py-16">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+          <SectionHead
+            kicker="Proof"
+            title="Case snapshots"
+            sub="Real deployments on the platform — with the numbers our clients care about."
+          />
           <div className="mt-10 grid gap-5 lg:grid-cols-3">
             {CASES.map((c, i) => (
-              <motion.div
-                key={c.org}
-                initial="hidden"
-                whileInView="show"
-                viewport={{ once: true }}
-                custom={i}
-                variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { delay: i * 0.06 } } }}
-                className="rounded-2xl border bg-background p-6"
-              >
-                <Badge variant="secondary" className="rounded-full">{c.type}</Badge>
-                <h3 className="bz-display mt-3 text-lg font-semibold">{c.org}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{c.result}</p>
-              </motion.div>
+              <Reveal key={c.org} i={i} className="h-full">
+                <Card className="bz-card-hover h-full border border-border/80 bg-card/70 shadow-none">
+                  <CardContent className="flex h-full flex-col p-6">
+                    <Badge className="w-fit rounded-full bg-bz-azure/15 text-bz-azure hover:bg-bz-azure/15">{c.type}</Badge>
+                    <h3 className="bz-display mt-4 text-lg font-semibold">{c.org}</h3>
+                    <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{c.result}</p>
+                    <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-bz-azure">
+                      <Sparkles size={14} /> Delivered on the platform
+                    </span>
+                  </CardContent>
+                </Card>
+              </Reveal>
             ))}
           </div>
-        </div>
-      </section>
-
-      <section className="border-t">
-        <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6">
-          <SectionHead kicker="Migration" title="Already have a website?" sub="We migrate your content, domains and data with zero downtime — and back it up before we touch anything." />
-          <div className="mt-8 grid gap-4 sm:grid-cols-3">
-            {["Free content & domain migration", "Backup taken before any change", "DNS cutover scheduled with you"].map((t) => (
-              <div key={t} className="flex items-start gap-2.5 rounded-2xl border bg-card p-4 text-sm">
-                <Check size={16} className="mt-0.5 shrink-0 text-primary" />
-                <span className="text-muted-foreground">{t}</span>
-              </div>
-            ))}
-          </div>
+          <Reveal className="mt-10">
+            <p className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.22em] text-muted-foreground">
+              …and 120 more builds across 6 sectors
+            </p>
+            <Marquee>
+              {["Restaurants", "Law firms", "Schools", " Churches", "NGOs", "Fintechs", "Farms", "Clinics", "Retailers", "Startups"].map((x) => (
+                <span key={x} className="mx-5 inline-flex items-center gap-2.5 whitespace-nowrap text-[15px] font-semibold text-muted-foreground/70">
+                  <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-bz-azure to-bz-cyan" />
+                  {x.trim()}
+                </span>
+              ))}
+            </Marquee>
+          </Reveal>
         </div>
       </section>
     </div>

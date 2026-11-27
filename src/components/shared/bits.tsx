@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
@@ -8,24 +9,67 @@ import type { ReactNode } from "react";
 
 // ─── Brand ───────────────────────────────────────────────────────────────────
 
-export function BazionMark({ className, size = 34 }: { className?: string; size?: number }) {
+export function BazionMark({
+  className,
+  size = 34,
+  tone = "light",
+}: {
+  className?: string;
+  size?: number;
+  tone?: "light" | "dark";
+}) {
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" fill="none" className={className} aria-hidden>
-      <rect x="2" y="2" width="36" height="36" rx="11" fill="currentColor" className="text-primary" />
-      <path
-        d="M13 28.5V12h7.1c3.9 0 6.6 2 6.6 5.2 0 2.3-1.4 3.9-3.5 4.5 2.6.5 4.3 2.3 4.3 5 0 3.4-2.8 5.8-7.1 5.8H13Zm4-9.6h2.7c2 0 3.2-1 3.2-2.6 0-1.6-1.2-2.5-3.2-2.5H17v5.1Zm0 3.4v5.7h3c2.1 0 3.4-1.1 3.4-2.9 0-1.8-1.3-2.8-3.4-2.8h-3Z"
-        fill="currentColor"
-        className="text-primary-foreground"
-      />
-    </svg>
+    <Image
+      src={tone === "dark" ? "/brand/mark-light.png" : "/brand/mark.png"}
+      alt="Bazion mark"
+      width={size}
+      height={Math.round(size * 0.806)}
+      priority
+      className={cn("shrink-0 object-contain", className)}
+      style={{ width: size, height: Math.round(size * 0.806) }}
+    />
   );
 }
 
-export function BrandLock({ name = "Bazion", tag }: { name?: string; tag?: string }) {
+// Full stacked lockup: mark + “BAZION WEB” + tagline + motto.
+export function BazionLogo({
+  className,
+  height = 120,
+  tone = "light",
+}: {
+  className?: string;
+  height?: number;
+  tone?: "light" | "dark";
+}) {
+  return (
+    <Image
+      src={tone === "dark" ? "/brand/logo-light.png" : "/brand/logo-dark.png"}
+      alt="Bazion Web — Build, Host n Grow"
+      width={1000}
+      height={862}
+      priority
+      className={cn("h-auto w-auto object-contain", className)}
+      style={{ height, width: "auto" }}
+    />
+  );
+}
+
+export function BrandLock({
+  name = "Bazion",
+  tag,
+  tone = "light",
+}: {
+  name?: string;
+  tag?: string;
+  tone?: "light" | "dark";
+}) {
   return (
     <span className="inline-flex items-center gap-2.5">
-      <BazionMark size={30} />
-      <span className="bz-display text-xl font-semibold tracking-tight">{name}</span>
+      <BazionMark size={32} tone={tone} />
+      <span className="bz-display text-xl font-semibold tracking-tight">
+        {name}
+        <span className={tone === "dark" ? "text-bz-red" : "text-primary"}>Web</span>
+      </span>
       {tag ? <span className="bz-kicker ml-1 hidden sm:inline">{tag}</span> : null}
     </span>
   );

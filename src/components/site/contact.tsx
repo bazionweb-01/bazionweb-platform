@@ -13,21 +13,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SectionHead } from "@/components/site/home";
+import { Reveal, SectionHead } from "@/components/site/motion";
 import { apiPost } from "@/lib/api-client";
 import { toast } from "sonner";
-import { CheckCircle2, Mail, MapPin, Phone, Send, Loader2 } from "lucide-react";
+import { CheckCircle2, Mail, MapPin, Phone, Send, Loader2, MessageCircle, Clock, ShieldCheck } from "lucide-react";
 
 const SERVICES = [
-  "Website — Launch (KSh 25,000)",
-  "Website — Business (KSh 50,000)",
-  "Website — Professional (KSh 85,000)",
-  "Website — Corporate / custom",
-  "E-commerce — Store Starter",
-  "E-commerce — Store Business",
+  "Website — Launch (KSh 29,500)",
+  "Website — Business (KSh 59,500)",
+  "Website — Professional (KSh 99,500)",
+  "Website — Corporate / custom (from KSh 195,000)",
+  "E-commerce — Store Launch (KSh 110,000)",
+  "E-commerce — Store Growth (KSh 195,000)",
+  "E-commerce — Store Scale (custom)",
+  "Custom system — Discovery Blueprint",
   "Custom system — portal / CRM",
-  "Custom system — institutional / SaaS",
+  "Custom system — school / church / NGO",
+  "Custom system — SaaS / platform",
+  "Existing site takeover (free audit)",
   "Hosting & care — ongoing",
+  "Add-on / one-off service",
   "Something else",
 ];
 
@@ -72,40 +77,64 @@ export function Contact() {
 
   return (
     <div>
-      <section className="bz-grain border-b">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20">
+      <section className="bz-noise relative overflow-hidden border-b border-border/70 pb-14 pt-14 sm:pb-20 sm:pt-20">
+        <div className="bz-aurora" aria-hidden />
+        <div className="absolute inset-0 bz-grid" aria-hidden />
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
           <div className="max-w-2xl">
-            <span className="bz-kicker">Contact</span>
-            <h1 className="bz-display mt-3 text-4xl font-semibold sm:text-5xl">Tell us what you need.</h1>
-            <p className="mt-4 leading-relaxed text-muted-foreground">
-              Share a few details and we&apos;ll reply within one business day with a scoped quote — no endless discovery calls.
-            </p>
+            <Reveal>
+              <span className="bz-kicker">Contact</span>
+              <h1 className="bz-display mt-3 text-4xl font-semibold sm:text-5xl">
+                Tell us what you <span className="bz-text-gradient">need.</span>
+              </h1>
+              <p className="mt-4 leading-relaxed text-muted-foreground">
+                Share a few details and we&apos;ll reply within one business day with a scoped quote —
+                no endless discovery calls. Valid 30 days, locked to the price book.
+              </p>
+            </Reveal>
           </div>
         </div>
       </section>
 
-      <section className="mx-auto grid max-w-7xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1fr_1.6fr]">
+      <section className="mx-auto grid max-w-7xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1fr_1.5fr]">
         <div>
           <SectionHead kicker="Reach us" title="Direct lines" />
           <div className="mt-8 space-y-4">
             <InfoCard icon={Mail} title="hello@bazionweb.com" text="General & quotes — replies within 1 business day" />
             <InfoCard icon={Phone} title="+254 700 123 456" text="Mon–Fri, 8:00–18:00 EAT" />
             <InfoCard icon={MapPin} title="Nairobi, Kenya" text="Kilimani · serving clients worldwide" />
+            <InfoCard icon={MessageCircle} title="WhatsApp desk" text="Quick questions — 15–30 min engineer triage" />
           </div>
-          <div className="mt-6 rounded-2xl border bg-card p-5 text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">Existing client?</p>
-            <p className="mt-1">
-              Raise a ticket from your dashboard for SLA-tracked response —{" "}
-              <a href="#/login" className="font-medium text-primary hover:underline">sign in here</a>.
-            </p>
-          </div>
+          <Reveal className="mt-6">
+            <div className="rounded-2xl border border-bz-green/25 bg-bz-green/8 p-5 text-sm">
+              <p className="flex items-center gap-2 font-semibold">
+                <Clock size={15} className="text-bz-green" /> Our response promise
+              </p>
+              <ul className="mt-2.5 space-y-1.5 text-muted-foreground">
+                <li>· Quotes & enquiries — within 1 business day</li>
+                <li>· Support tickets (SLA) — P1 from 5 minutes</li>
+                <li>· Emergency site rescue — triage in under 4 hours</li>
+              </ul>
+            </div>
+          </Reveal>
+          <Reveal className="mt-4">
+            <div className="rounded-2xl border border-border/80 bg-card/70 p-5 text-sm text-muted-foreground">
+              <p className="flex items-center gap-2 font-medium text-foreground">
+                <ShieldCheck size={15} className="text-bz-azure" /> Existing client?
+              </p>
+              <p className="mt-1">
+                Raise a ticket from your dashboard for SLA-tracked response —{" "}
+                <a href="#/login" className="font-medium text-bz-azure hover:underline">sign in here</a>.
+              </p>
+            </div>
+          </Reveal>
         </div>
 
-        <Card className="border shadow-xs">
+        <Card className="bz-glow-card border-transparent shadow-none">
           <CardContent className="p-7">
             {sent ? (
               <div className="flex flex-col items-center py-14 text-center">
-                <CheckCircle2 size={44} className="text-emerald-500" />
+                <CheckCircle2 size={44} className="text-bz-green" />
                 <h3 className="bz-display mt-4 text-2xl font-semibold">Request received</h3>
                 <p className="mt-2 max-w-sm text-sm text-muted-foreground">
                   Your reference is <span className="font-semibold text-foreground">{sent}</span>. We&apos;ll reply
@@ -150,7 +179,12 @@ export function Contact() {
                 <Field label="Tell us more" htmlFor="c-message">
                   <Textarea id="c-message" required rows={5} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="What are you building? What does success look like?" />
                 </Field>
-                <Button type="submit" size="lg" className="w-full rounded-full" disabled={loading}>
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="bz-shine w-full rounded-full bg-gradient-to-r from-bz-royal to-bz-azure text-white hover:opacity-90"
+                  disabled={loading}
+                >
                   {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                   {loading ? "Sending…" : "Send request"}
                 </Button>
@@ -177,8 +211,8 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
 
 function InfoCard({ icon: Icon, title, text }: { icon: typeof Mail; title: string; text: string }) {
   return (
-    <div className="flex items-start gap-4 rounded-2xl border bg-card p-5">
-      <span className="rounded-xl bg-accent p-2.5 text-accent-foreground">
+    <div className="bz-card-hover flex items-start gap-4 rounded-2xl border border-border/80 bg-card/70 p-5">
+      <span className="rounded-xl bg-gradient-to-br from-bz-royal/25 to-bz-cyan/15 p-2.5 text-bz-azure ring-1 ring-bz-azure/25">
         <Icon size={18} strokeWidth={1.8} />
       </span>
       <div>
