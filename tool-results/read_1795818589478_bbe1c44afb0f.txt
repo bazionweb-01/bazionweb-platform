@@ -1,0 +1,1769 @@
+     1→Absolutely. I’ve tightened the model against **fresh September 2026 market evidence** and would make one important correction to the earlier proposal: BazionWeb should **not compete head-to-head with the very-low-cost Kenyan providers**. Current public Kenyan pricing ranges from about KSh 15,000 starter sites to KSh 50,000 premium sites at some providers, while Nairobi agency benchmarks on Clutch are substantially higher, with small brochure sites reported at KSh 120,000–350,000. ([Prime Code Technologies][1])
+     2→
+     3→The strongest strategy is therefore:
+     4→
+     5→**accessible professional pricing in Kenya + substantially different USD positioning internationally + transparent scope + recurring hosting/care revenue.**
+     6→
+     7→Below is the **ready-to-use BazionWeb 2026 commercial structure**.
+     8→
+     9→---
+    10→
+    11→# BAZIONWEB — 2026 OFFICIAL PRICING ARCHITECTURE
+    12→
+    13→## 1. The commercial model
+    14→
+    15→BazionWeb should operate around **four product families**:
+    16→
+    17→| Family                     | Purpose                           | Revenue          |
+    18→| -------------------------- | --------------------------------- | ---------------- |
+    19→| **Websites**               | Standard business websites        | One-time         |
+    20→| **E-commerce**             | Online stores                     | One-time         |
+    21→| **Custom Digital Systems** | Portals, SaaS, management systems | One-time/project |
+    22→| **Hosting & Care**         | Hosting, maintenance, support     | Recurring        |
+    23→
+    24→This is better than selling "web design" as one service.
+    25→
+    26→---
+    27→
+    28→# 2. Kenya pricing
+    29→
+    30→### Public pricing should be:
+    31→
+    32→**KES — VAT/tax treatment clearly stated on quotation**
+    33→
+    34→### International pricing:
+    35→
+    36→**USD — billed in USD**
+    37→
+    38→Do **not** display:
+    39→
+    40→> KSh 50,000 / $387
+    41→
+    42→Instead display:
+    43→
+    44→> Kenya: KSh 50,000
+    45→> International: $1,250
+    46→
+    47→These are separate commercial markets.
+    48→
+    49→---
+    50→
+    51→# 3. BAZIONWEB WEBSITE PACKAGES — KENYA
+    52→
+    53→### LAUNCH
+    54→
+    55→**KSh 25,000**
+    56→
+    57→For individuals, startups and small businesses getting online.
+    58→
+    59→**Up to 5 pages**
+    60→
+    61→Includes:
+    62→
+    63→* Responsive/mobile-first design
+    64→* Home
+    65→* About
+    66→* Services
+    67→* Contact
+    68→* Gallery/portfolio
+    69→* Contact form
+    70→* WhatsApp
+    71→* Google Maps
+    72→* Social media links
+    73→* Basic technical SEO
+    74→* SSL
+    75→* Analytics
+    76→* Deployment
+    77→* 1 revision round
+    78→* 14-day post-launch support
+    79→
+    80→**Typical delivery:** 5–10 working days
+    81→
+    82→---
+    83→
+    84→### BUSINESS
+    85→
+    86→**KSh 50,000**
+    87→
+    88→**Recommended for most SMEs and organizations.**
+    89→
+    90→Up to 10 pages.
+    91→
+    92→Includes everything in Launch, plus:
+    93→
+    94→* Custom website design
+    95→* CMS
+    96→* Blog/news
+    97→* Advanced contact forms
+    98→* Lead-generation setup
+    99→* Technical SEO
+   100→* Sitemap
+   101→* Search Console setup
+   102→* Performance optimization
+   103→* Image optimization
+   104→* Security hardening
+   105→* Backup configuration
+   106→* Analytics configuration
+   107→* Administrator training
+   108→* 2 revision rounds
+   109→* 30-day post-launch support
+   110→
+   111→**Typical delivery:** 10–15 working days
+   112→
+   113→This sits above some of the very-low-cost Kenyan offers while remaining far below many agency quotations. Current Kenyan providers publicly advertise starter websites from KSh 15,000–20,000 and premium sites around KSh 50,000, while Clutch's current Nairobi agency data reports much higher agency project ranges. ([Prime Code Technologies][1])
+   114→
+   115→---
+   116→
+   117→### PROFESSIONAL
+   118→
+   119→**KSh 85,000**
+   120→
+   121→For established organizations requiring a stronger digital presence.
+   122→
+   123→Includes:
+   124→
+   125→* Up to 15 pages
+   126→* Custom UI/UX
+   127→* CMS
+   128→* Blog/news
+   129→* Advanced forms
+   130→* Newsletter integration
+   131→* Advanced SEO foundation
+   132→* Schema/structured data
+   133→* Analytics
+   134→* Conversion tracking
+   135→* Performance optimization
+   136→* Security hardening
+   137→* Backup strategy
+   138→* Search functionality
+   139→* Document downloads
+   140→* Third-party integrations
+   141→* 2 revision rounds
+   142→* 60-day support
+   143→
+   144→**Typical delivery:** 2–4 weeks
+   145→
+   146→---
+   147→
+   148→### CORPORATE
+   149→
+   150→**From KSh 150,000**
+   151→
+   152→For:
+   153→
+   154→* corporations
+   155→* institutions
+   156→* NGOs
+   157→* universities
+   158→* schools
+   159→* professional organizations
+   160→* large churches/ministries
+   161→* multi-department organizations.
+   162→
+   163→This is **custom quotation**, not a fixed package.
+   164→
+   165→Includes:
+   166→
+   167→* Discovery
+   168→* Requirements gathering
+   169→* Sitemap
+   170→* Information architecture
+   171→* UX/UI
+   172→* Custom development
+   173→* CMS
+   174→* Integrations
+   175→* SEO
+   176→* Analytics
+   177→* Security
+   178→* Performance
+   179→* Testing
+   180→* Deployment
+   181→* Training
+   182→* Documentation
+   183→* 90-day support
+   184→
+   185→---
+   186→
+   187→# 4. BAZIONWEB E-COMMERCE — KENYA
+   188→
+   189→## E-COMMERCE STARTER
+   190→
+   191→### **KSh 90,000**
+   192→
+   193→For smaller online stores.
+   194→
+   195→Includes:
+   196→
+   197→* Product catalogue
+   198→* Categories
+   199→* Product search
+   200→* Shopping cart
+   201→* Checkout
+   202→* Customer accounts
+   203→* Order management
+   204→* Payment gateway
+   205→* M-Pesa integration where applicable
+   206→* Email notifications
+   207→* Basic shipping configuration
+   208→* SEO
+   209→* Analytics
+   210→* Security
+   211→* Backup
+   212→* Training
+   213→* 30-day support
+   214→
+   215→---
+   216→
+   217→## E-COMMERCE BUSINESS
+   218→
+   219→### **KSh 160,000**
+   220→
+   221→Includes:
+   222→
+   223→* 100+ products
+   224→* Advanced categories
+   225→* Inventory management
+   226→* Customer accounts
+   227→* M-Pesa/payment gateway
+   228→* Coupons
+   229→* Order management
+   230→* Shipping rules
+   231→* Tax configuration
+   232→* Email notifications
+   233→* Analytics
+   234→* SEO
+   235→* Performance optimization
+   236→* Security
+   237→* 90-day support
+   238→
+   239→---
+   240→
+   241→## E-COMMERCE PROFESSIONAL
+   242→
+   243→### **From KSh 275,000**
+   244→
+   245→For serious online businesses.
+   246→
+   247→Potential functionality:
+   248→
+   249→* Advanced inventory
+   250→* Multiple payment gateways
+   251→* Shipping APIs
+   252→* Accounting integrations
+   253→* CRM
+   254→* Marketing automation
+   255→* Subscriptions
+   256→* Memberships
+   257→* Advanced reporting
+   258→* Custom APIs
+   259→* Multi-admin
+   260→* Custom workflows
+   261→
+   262→**Final price after discovery.**
+   263→
+   264→Current Kenyan public pricing confirms that M-Pesa-enabled e-commerce is commonly priced substantially above basic brochure sites, although low-cost providers exist. ([Prime Code Technologies][1])
+   265→
+   266→---
+   267→
+   268→# 5. CUSTOM DIGITAL SYSTEMS
+   269→
+   270→This is where BazionWeb should stop talking about "pages."
+   271→
+   272→A custom application should be sold through:
+   273→
+   274→**Discovery → Specification → Development → Testing → Deployment → Support**
+   275→
+   276→## Discovery & Specification
+   277→
+   278→### Kenya: **KSh 25,000–75,000**
+   279→
+   280→### International: **$500–1,500**
+   281→
+   282→Deliverables:
+   283→
+   284→* Requirements document
+   285→* User roles
+   286→* Workflows
+   287→* Feature list
+   288→* Database architecture
+   289→* System architecture
+   290→* Technical recommendations
+   291→* Project roadmap
+   292→* Development estimate
+   293→
+   294→**Important:** If the client proceeds with the development project, BazionWeb can credit an agreed portion of the discovery fee toward development.
+   295→
+   296→---
+   297→
+   298→## Custom Development — Kenya
+   299→
+   300→| System                     | Starting from |
+   301→| -------------------------- | ------------: |
+   302→| Client portal              |   KSh 150,000 |
+   303→| Booking platform           |   KSh 150,000 |
+   304→| CRM                        |   KSh 200,000 |
+   305→| Church management          |   KSh 200,000 |
+   306→| School management          |   KSh 250,000 |
+   307→| LMS                        |   KSh 250,000 |
+   308→| E-learning platform        |   KSh 300,000 |
+   309→| Business management system |   KSh 300,000 |
+   310→| ERP                        |   KSh 500,000 |
+   311→| Enterprise platform        |  KSh 750,000+ |
+   312→
+   313→These are **starting prices only**.
+   314→
+   315→---
+   316→
+   317→# 6. HOSTING
+   318→
+   319→The critical distinction is:
+   320→
+   321→> **BazionWeb is not selling server space. It is selling managed hosting.**
+   322→
+   323→That means:
+   324→
+   325→**infrastructure + configuration + monitoring + backups + support**
+   326→
+   327→rather than simply reselling a hosting account.
+   328→
+   329→---
+   330→
+   331→## HOST ESSENTIAL
+   332→
+   333→### **KSh 4,500/year**
+   334→
+   335→Includes:
+   336→
+   337→* Website hosting
+   338→* SSL
+   339→* DNS management
+   340→* Backups
+   341→* Uptime monitoring
+   342→* Basic security
+   343→* Basic technical support
+   344→
+   345→---
+   346→
+   347→## HOST BUSINESS
+   348→
+   349→### **KSh 8,500/year**
+   350→
+   351→Includes:
+   352→
+   353→* Increased resources
+   354→* Email accounts where supported
+   355→* SSL
+   356→* DNS
+   357→* Backups
+   358→* Security checks
+   359→* Performance monitoring
+   360→* Migration assistance
+   361→* Priority support
+   362→
+   363→---
+   364→
+   365→## HOST PROFESSIONAL
+   366→
+   367→### **KSh 15,000/year**
+   368→
+   369→Includes:
+   370→
+   371→* Higher resources
+   372→* Enhanced backups
+   373→* Security monitoring
+   374→* Performance monitoring
+   375→* Staging where applicable
+   376→* Migration support
+   377→* Priority support
+   378→
+   379→---
+   380→
+   381→## MANAGED CLOUD
+   382→
+   383→### **From KSh 30,000/year**
+   384→
+   385→For:
+   386→
+   387→* APIs
+   388→* Next.js applications
+   389→* Node applications
+   390→* SaaS
+   391→* portals
+   392→* high-traffic websites
+   393→* custom software.
+   394→
+   395→The distinction between infrastructure and managed service is important: current cloud providers can offer very cheap raw infrastructure, while managed hosting adds administration and operational responsibility. ([Webdelo][2])
+   396→
+   397→---
+   398→
+   399→# 7. BAZIONWEB CARE — MAINTENANCE
+   400→
+   401→This should become one of BazionWeb's major recurring-revenue products.
+   402→
+   403→Current Kenyan providers publicly advertise maintenance at roughly KSh 5,000, KSh 12,000 and KSh 25,000/month, while another Nairobi provider starts at KSh 10,000 and goes to KSh 35,000+ for custom systems. ([HostingKE][3])
+   404→
+   405→Therefore:
+   406→
+   407→## CARE ESSENTIAL
+   408→
+   409→### **KSh 5,000/month**
+   410→
+   411→* Updates
+   412→* Backups
+   413→* Security checks
+   414→* Uptime monitoring
+   415→* Minor bug fixes
+   416→* 1 hour content support
+   417→* Monthly health check
+   418→
+   419→---
+   420→
+   421→## CARE BUSINESS
+   422→
+   423→### **KSh 10,000/month**
+   424→
+   425→Everything above, plus:
+   426→
+   427→* Weekly updates
+   428→* Daily backups where supported
+   429→* Security monitoring
+   430→* Performance monitoring
+   431→* Content updates
+   432→* SEO health checks
+   433→* Analytics review
+   434→* Monthly report
+   435→* Up to 2 support hours
+   436→
+   437→---
+   438→
+   439→## CARE PROFESSIONAL
+   440→
+   441→### **KSh 20,000/month**
+   442→
+   443→Everything above, plus:
+   444→
+   445→* Proactive security
+   446→* Advanced performance monitoring
+   447→* On-demand backups
+   448→* SEO monitoring
+   449→* Content management
+   450→* Development support
+   451→* Monthly report
+   452→* Up to 5 hours support/development
+   453→* Priority support
+   454→
+   455→---
+   456→
+   457→## CARE ENTERPRISE
+   458→
+   459→### **From KSh 40,000/month**
+   460→
+   461→For:
+   462→
+   463→* e-commerce
+   464→* SaaS
+   465→* portals
+   466→* institutional systems
+   467→* mission-critical websites.
+   468→
+   469→Includes a negotiated SLA and development/support allocation.
+   470→
+   471→---
+   472→
+   473→# 8. INTERNATIONAL PRICE BOOK
+   474→
+   475→Now we make the important separation.
+   476→
+   477→## INTERNATIONAL WEBSITE PACKAGES
+   478→
+   479→### LAUNCH
+   480→
+   481→**$495**
+   482→
+   483→### BUSINESS
+   484→
+   485→**$1,250**
+   486→
+   487→### PROFESSIONAL
+   488→
+   489→**$2,250**
+   490→
+   491→### CORPORATE
+   492→
+   493→**From $4,000**
+   494→
+   495→These aren't currency conversions.
+   496→
+   497→They are **international commercial packages**.
+   498→
+   499→Current international maintenance research also explicitly warns that regional prices should not simply be converted because package contents, team capability and SLA expectations differ. ([Webdelo][2])
+   500→
+   501→---
+   502→
+   503→# 9. INTERNATIONAL E-COMMERCE
+   504→
+   505→| Package      |       Price |
+   506→| ------------ | ----------: |
+   507→| Starter      |  **$1,500** |
+   508→| Business     |  **$2,500** |
+   509→| Professional | **$4,500+** |
+   510→| Enterprise   |  **Custom** |
+   511→
+   512→This still gives BazionWeb substantial room below many Western agencies while being well above bargain-basement freelancer positioning.
+   513→
+   514→For context, current international marketplace guidance puts e-commerce projects around $5,000–$15,000 and custom web applications around $10,000–$50,000 on Upwork's published cost guidance. ([Webdelo][2])
+   515→
+   516→---
+   517→
+   518→# 10. INTERNATIONAL CUSTOM SOFTWARE
+   519→
+   520→### Discovery
+   521→
+   522→**$500–$1,500**
+   523→
+   524→### Development
+   525→
+   526→**From $5,000**
+   527→
+   528→| System            | Starting |
+   529→| ----------------- | -------: |
+   530→| Client portal     |   $3,000 |
+   531→| Booking platform  |   $3,500 |
+   532→| CRM               |   $5,000 |
+   533→| Church management |   $5,000 |
+   534→| LMS               |   $7,500 |
+   535→| School platform   |   $7,500 |
+   536→| SaaS MVP          |   $7,500 |
+   537→| Business platform |  $10,000 |
+   538→| Enterprise        | $20,000+ |
+   539→
+   540→Again, these are **starting points**, not fixed quotations.
+   541→
+   542→---
+   543→
+   544→# 11. INTERNATIONAL HOSTING
+   545→
+   546→## Essential
+   547→
+   548→**$60/year**
+   549→
+   550→## Business
+   551→
+   552→**$120/year**
+   553→
+   554→## Professional
+   555→
+   556→**$240/year**
+   557→
+   558→## Managed Cloud
+   559→
+   560→**From $300/year**
+   561→
+   562→---
+   563→
+   564→# 12. INTERNATIONAL CARE
+   565→
+   566→## CARE ESSENTIAL
+   567→
+   568→**$75/month**
+   569→
+   570→## CARE BUSINESS
+   571→
+   572→**$150/month**
+   573→
+   574→## CARE PROFESSIONAL
+   575→
+   576→**$300/month**
+   577→
+   578→## CARE ENTERPRISE
+   579→
+   580→**$600+/month**
+   581→
+   582→Current international maintenance benchmarks include basic US plans around $100–300/month, managed support around $500–2,000/month, and enterprise arrangements starting around $2,000/month; these are provider benchmarks rather than universal averages. ([Webdelo][2])
+   583→
+   584→---
+   585→
+   586→# 13. THE ADD-ON PRICE CARD
+   587→
+   588→This is extremely important.
+   589→
+   590→It prevents you from having to invent prices for every quotation.
+   591→
+   592→| Add-on                 |           Kenya | International |
+   593→| ---------------------- | --------------: | ------------: |
+   594→| Additional page        |       KSh 2,000 |           $50 |
+   595→| Blog/news              |       KSh 7,500 |          $150 |
+   596→| Advanced form          |       KSh 5,000 |          $100 |
+   597→| Booking system         | From KSh 15,000 |     From $300 |
+   598→| Payment integration    | From KSh 10,000 |     From $200 |
+   599→| M-Pesa integration     | From KSh 10,000 |             — |
+   600→| Newsletter             |       KSh 5,000 |          $100 |
+   601→| Advanced SEO           | From KSh 15,000 |     From $300 |
+   602→| Copywriting            | From KSh 10,000 |     From $250 |
+   603→| Website migration      |  From KSh 5,000 |     From $100 |
+   604→| Extra revision round   |       KSh 3,000 |           $75 |
+   605→| Custom API integration | From KSh 15,000 |     From $300 |
+   606→| Rush delivery          |         +25–50% |       +25–50% |
+   607→
+   608→---
+   609→
+   610→# 14. HOW THE WEBSITE SHOULD PRESENT THE PRICES
+   611→
+   612→Don't put 15 packages on the homepage.
+   613→
+   614→Use:
+   615→
+   616→### Kenya
+   617→
+   618→**Launch — KSh 25,000**
+   619→
+   620→**Business — KSh 50,000**
+   621→
+   622→**Professional — KSh 85,000**
+   623→
+   624→Then:
+   625→
+   626→> **Need something larger?**
+   627→
+   628→**Corporate & Custom — Let's discuss your requirements**
+   629→
+   630→And separately:
+   631→
+   632→### International
+   633→
+   634→**Launch — $495**
+   635→
+   636→**Business — $1,250**
+   637→
+   638→**Professional — $2,250**
+   639→
+   640→**Corporate — From $4,000**
+   641→
+   642→---
+   643→
+   644→# 15. THE WEBSITE PRICING PAGE
+   645→
+   646→I would actually use a **Kenya / International switch**.
+   647→
+   648→For example:
+   649→
+   650→> **Where is your business located?**
+   651→>
+   652→> 🇰🇪 Kenya | 🌍 International
+   653→
+   654→Selecting Kenya shows KES.
+   655→
+   656→Selecting International shows USD.
+   657→
+   658→This avoids making customers wonder why one person is paying KSh 50,000 and another $1,250.
+   659→
+   660→---
+   661→
+   662→# 16. IMPORTANT: INTERNATIONAL PRICING MUST HAVE MORE THAN A DIFFERENT CURRENCY
+   663→
+   664→The international package should also include a stronger service process.
+   665→
+   666→### Kenya Business
+   667→
+   668→**KSh 50,000**
+   669→
+   670→* 2 revisions
+   671→* 30-day support
+   672→* local payment methods
+   673→* EAT support
+   674→
+   675→### International Business
+   676→
+   677→**$1,250**
+   678→
+   679→* discovery call
+   680→* documented requirements
+   681→* project management
+   682→* 2 revisions
+   683→* QA
+   684→* analytics
+   685→* 60-day support
+   686→* formal handover
+   687→* documentation.
+   688→
+   689→That makes the price difference commercially defensible.
+   690→
+   691→---
+   692→
+   693→# 17. DON'T SAY "CHEAPER BECAUSE WE ARE IN KENYA"
+   694→
+   695→Never market:
+   696→
+   697→> "We are cheap because we are Kenyan."
+   698→
+   699→Instead:
+   700→
+   701→> **Professional development without the overhead of a large agency.**
+   702→
+   703→That's a much stronger international proposition.
+   704→
+   705→---
+   706→
+   707→# 18. CLIENT OWNERSHIP POLICY
+   708→
+   709→I recommend making this one of BazionWeb's differentiators.
+   710→
+   711→### Client owns:
+   712→
+   713→* Domain
+   714→* Website
+   715→* Content
+   716→* Business data
+   717→* Customer data
+   718→* Website credentials
+   719→* Source code where contracted
+   720→* Business email.
+   721→
+   722→BazionWeb provides:
+   723→
+   724→* development
+   725→* management
+   726→* hosting
+   727→* maintenance
+   728→* technical support.
+   729→
+   730→Do **not** hold a client's domain hostage because they stopped using your hosting.
+   731→
+   732→That is bad practice and creates unnecessary legal/reputational risk.
+   733→
+   734→---
+   735→
+   736→# 19. THIRD-PARTY COST POLICY
+   737→
+   738→Your terms should clearly say:
+   739→
+   740→> Domain registration, premium software, third-party APIs, payment processor fees, SMS services, email platforms, stock media, cloud usage and other third-party services are billed separately unless specifically included in the project quotation.
+   741→
+   742→This is essential for custom applications.
+   743→
+   744→---
+   745→
+   746→# 20. PAYMENT STRUCTURE
+   747→
+   748→## Kenya — projects under KSh 100,000
+   749→
+   750→**50% deposit**
+   751→
+   752→**50% before launch**
+   753→
+   754→For larger projects:
+   755→
+   756→**40% → 30% → 20% → 10%**
+   757→
+   758→---
+   759→
+   760→## International — under $5,000
+   761→
+   762→**50% deposit**
+   763→
+   764→**25% after design approval**
+   765→
+   766→**25% before launch**
+   767→
+   768→---
+   769→
+   770→## Large projects
+   771→
+   772→**40% → 30% → 20% → 10%**
+   773→
+   774→This prevents BazionWeb from financing development for clients.
+   775→
+   776→---
+   777→
+   778→# 21. REVISION POLICY
+   779→
+   780→This needs to be explicit.
+   781→
+   782→### Launch
+   783→
+   784→1 revision round
+   785→
+   786→### Business
+   787→
+   788→2 revision rounds
+   789→
+   790→### Professional
+   791→
+   792→2 revision rounds
+   793→
+   794→### Corporate
+   795→
+   796→As defined in contract.
+   797→
+   798→And:
+   799→
+   800→> A revision modifies agreed work. A new feature, page, workflow, integration or functionality is a change request and may incur additional charges.
+   801→
+   802→That single clause can save you enormous amounts of unpaid work.
+   803→
+   804→---
+   805→
+   806→# 22. RUSH PROJECTS
+   807→
+   808→Never promise:
+   809→
+   810→> "We'll build it tomorrow."
+   811→
+   812→Instead:
+   813→
+   814→### Standard
+   815→
+   816→Normal delivery.
+   817→
+   818→### Priority
+   819→
+   820→**+25%**
+   821→
+   822→### Rush
+   823→
+   824→**+50%**
+   825→
+   826→Subject to availability.
+   827→
+   828→This also prevents a client from creating an artificial emergency and expecting you to absorb the cost.
+   829→
+   830→---
+   831→
+   832→# 23. FREE SUPPORT PERIOD
+   833→
+   834→Don't offer:
+   835→
+   836→> "Lifetime free support."
+   837→
+   838→Instead:
+   839→
+   840→### Launch
+   841→
+   842→14 days
+   843→
+   844→### Business
+   845→
+   846→30 days
+   847→
+   848→### Professional
+   849→
+   850→60 days
+   851→
+   852→### Corporate
+   853→
+   854→90 days
+   855→
+   856→After that:
+   857→
+   858→**Care plans**
+   859→
+   860→or
+   861→
+   862→**Pay-as-you-go support.**
+   863→
+   864→---
+   865→
+   866→# 24. PAY-AS-YOU-GO TECHNICAL SUPPORT
+   867→
+   868→Create another product:
+   869→
+   870→### Kenya
+   871→
+   872→**KSh 3,500/hour**
+   873→
+   874→### International
+   875→
+   876→**$50/hour**
+   877→
+   878→Minimum:
+   879→
+   880→**1 hour**
+   881→
+   882→This is useful for customers who don't want a monthly maintenance contract.
+   883→
+   884→---
+   885→
+   886→# 25. MONTHLY CARE SHOULD NOT MEAN "UNLIMITED"
+   887→
+   888→This is important.
+   889→
+   890→Instead of:
+   891→
+   892→> Unlimited changes
+   893→
+   894→use:
+   895→
+   896→> Up to 2 hours/month
+   897→
+   898→or:
+   899→
+   900→> Up to 5 hours/month
+   901→
+   902→Current Kenyan providers already use this type of scoped model: for example, HostingKE publishes plans with 1, 3 and 8 hours of edits/support per month. ([HostingKE][3])
+   903→
+   904→Another current Nairobi provider instead uses defined numbers of requests and separates feature development into higher care tiers. ([Drivon Systems][4])
+   905→
+   906→That's a very good model to follow.
+   907→
+   908→---
+   909→
+   910→# 26. PROPOSAL STRUCTURE
+   911→
+   912→Every BazionWeb quotation should follow this structure:
+   913→
+   914→### 01 — Client information
+   915→
+   916→### 02 — Project overview
+   917→
+   918→### 03 — Objectives
+   919→
+   920→### 04 — Recommended solution
+   921→
+   922→### 05 — Scope of work
+   923→
+   924→### 06 — Features
+   925→
+   926→### 07 — Technology
+   927→
+   928→### 08 — Deliverables
+   929→
+   930→### 09 — Timeline
+   931→
+   932→### 10 — Investment
+   933→
+   934→### 11 — Hosting/domain
+   935→
+   936→### 12 — Maintenance
+   937→
+   938→### 13 — Third-party services
+   939→
+   940→### 14 — Payment schedule
+   941→
+   942→### 15 — Revision policy
+   943→
+   944→### 16 — Change requests
+   945→
+   946→### 17 — Ownership
+   947→
+   948→### 18 — Warranty/support
+   949→
+   950→### 19 — Client responsibilities
+   951→
+   952→### 20 — Acceptance/sign-off
+   953→
+   954→This should become BazionWeb's standard quotation template.
+   955→
+   956→---
+   957→
+   958→# 27. THE QUOTATION SHOULD NOT SAY ONLY "WEBSITE"
+   959→
+   960→Instead:
+   961→
+   962→**Project: Corporate Website Design & Development**
+   963→
+   964→Then:
+   965→
+   966→> Discovery & planning
+   967→> UX/UI design
+   968→> Frontend development
+   969→> CMS implementation
+   970→> SEO configuration
+   971→> Analytics
+   972→> Security
+   973→> Deployment
+   974→> Training
+   975→> Post-launch support
+   976→
+   977→That makes a KSh 85,000 project look like an actual professional service rather than "someone made a website."
+   978→
+   979→---
+   980→
+   981→# 28. TECHNOLOGY SHOULD NOT DETERMINE THE PRICE
+   982→
+   983→Don't tell customers:
+   984→
+   985→> WordPress = cheap
+   986→> Next.js = expensive.
+   987→
+   988→Technology is an implementation decision.
+   989→
+   990→Price should primarily reflect:
+   991→
+   992→* scope
+   993→* complexity
+   994→* functionality
+   995→* risk
+   996→* integrations
+   997→* design requirements
+   998→* support
+   999→* delivery requirements.
+  1000→
+  1001→A well-built WordPress site can be more valuable to a client than a poorly designed React application.
+  1002→
+  1003→---
+  1004→
+  1005→# 29. BAZIONWEB'S INTERNAL PRICING ENGINE
+  1006→
+  1007→Internally, calculate:
+  1008→
+  1009→**Estimated hours × internal rate**
+  1010→
+  1011→*
+  1012→
+  1013→**third-party costs**
+  1014→
+  1015→*
+  1016→
+  1017→**risk/complexity**
+  1018→
+  1019→*
+  1020→
+  1021→**project management**
+  1022→
+  1023→*
+  1024→
+  1025→**profit margin**
+  1026→
+  1027→=
+  1028→
+  1029→**quoted price**
+  1030→
+  1031→For example:
+  1032→
+  1033→### Business site
+  1034→
+  1035→40 hours × KSh 2,500
+  1036→
+  1037→= KSh 100,000 theoretical production value.
+  1038→
+  1039→But if your productized package is KSh 50,000 because you've developed a highly efficient process, that's a **business advantage**, not necessarily a problem.
+  1040→
+  1041→Your objective is to increase delivery efficiency over time.
+  1042→
+  1043→---
+  1044→
+  1045→# 30. DON'T COPY THE LOWEST MARKET PRICE
+  1046→
+  1047→This is one of the biggest lessons from the research.
+  1048→
+  1049→A current Kenyan provider publicly advertises:
+  1050→
+  1051→**KSh 15,000 starter**
+  1052→
+  1053→and
+  1054→
+  1055→**KSh 20,000 standard**
+  1056→
+  1057→while another current provider starts maintenance at **KSh 5,000/month**. ([Prime Code Technologies][1])
+  1058→
+  1059→But Clutch's current Nairobi agency data reports:
+  1060→
+  1061→* KSh 2,500–10,000/hour
+  1062→* KSh 120,000–350,000 for 5–10 page brochure sites
+  1063→* KSh 250,000–1.2M for mid-sized corporate/basic e-commerce projects
+  1064→* KSh 10,000–50,000 monthly maintenance/hosting. ([Clutch][5])
+  1065→
+  1066→That enormous spread is exactly why **BazionWeb needs its own positioning rather than simply averaging competitors' prices**.
+  1067→
+  1068→---
+  1069→
+  1070→# 31. THE POSITION I RECOMMEND FOR BAZIONWEB
+  1071→
+  1072→### Kenya
+  1073→
+  1074→**Professional SME/organization provider**
+  1075→
+  1076→Price band:
+  1077→
+  1078→**KSh 25,000 → KSh 300,000+**
+  1079→
+  1080→### International
+  1081→
+  1082→**Professional cost-effective development partner**
+  1083→
+  1084→Price band:
+  1085→
+  1086→**$495 → $20,000+**
+  1087→
+  1088→### Enterprise
+  1089→
+  1090→**Custom proposal**
+  1091→
+  1092→---
+  1093→
+  1094→# 32. BAZIONWEB'S PUBLIC TAGLINE
+  1095→
+  1096→I would use something along the lines of:
+  1097→
+  1098→> **Websites, Digital Systems & Managed Technology.**
+  1099→
+  1100→And a supporting statement:
+  1101→
+  1102→> **We design, develop, host and maintain professional digital solutions for businesses and organizations in Kenya and around the world.**
+  1103→
+  1104→This is broader and more scalable than calling BazionWeb simply a "web design company."
+  1105→
+  1106→---
+  1107→
+  1108→# 33. READY-TO-PUBLISH PRICING COPY
+  1109→
+  1110→Here is the actual public-facing version I'd put on the website:
+  1111→
+  1112→# BazionWeb Pricing
+  1113→
+  1114→## Professional Websites, E-Commerce & Digital Solutions
+  1115→
+  1116→BazionWeb designs, develops, hosts and maintains professional digital solutions for businesses, organizations and institutions.
+  1117→
+  1118→Our pricing is structured around the scope and complexity of each project, with transparent packages for common requirements and custom proposals for more advanced solutions.
+  1119→
+  1120→---
+  1121→
+  1122→# Websites — Kenya
+  1123→
+  1124→### Launch
+  1125→
+  1126→**From KSh 25,000**
+  1127→
+  1128→For individuals, startups and small businesses getting online.
+  1129→
+  1130→**Includes**
+  1131→
+  1132→* Up to 5 pages
+  1133→* Responsive mobile-first design
+  1134→* Contact form
+  1135→* WhatsApp integration
+  1136→* Google Maps
+  1137→* Social media integration
+  1138→* Basic SEO
+  1139→* SSL
+  1140→* Analytics
+  1141→* Deployment
+  1142→* 1 revision round
+  1143→* 14-day post-launch support
+  1144→
+  1145→---
+  1146→
+  1147→### Business
+  1148→
+  1149→**From KSh 50,000**
+  1150→
+  1151→**Most Popular**
+  1152→
+  1153→For SMEs, churches, schools, NGOs, consultants and growing organizations.
+  1154→
+  1155→**Includes**
+  1156→
+  1157→* Up to 10 pages
+  1158→* Custom responsive design
+  1159→* CMS
+  1160→* Blog/news
+  1161→* Advanced forms
+  1162→* Technical SEO
+  1163→* Sitemap and Search Console
+  1164→* Performance optimization
+  1165→* Security configuration
+  1166→* Backup configuration
+  1167→* Analytics
+  1168→* Administrator training
+  1169→* 2 revision rounds
+  1170→* 30-day post-launch support
+  1171→
+  1172→---
+  1173→
+  1174→### Professional
+  1175→
+  1176→**From KSh 85,000**
+  1177→
+  1178→For established organizations requiring a stronger digital presence.
+  1179→
+  1180→**Includes**
+  1181→
+  1182→* Up to 15 pages
+  1183→* Custom UI/UX
+  1184→* CMS
+  1185→* Blog/news
+  1186→* Advanced forms
+  1187→* Newsletter integration
+  1188→* Advanced SEO
+  1189→* Structured data
+  1190→* Analytics and conversion tracking
+  1191→* Performance optimization
+  1192→* Security hardening
+  1193→* Search functionality
+  1194→* Document library
+  1195→* Third-party integrations
+  1196→* 2 revision rounds
+  1197→* 60-day post-launch support
+  1198→
+  1199→---
+  1200→
+  1201→### Corporate
+  1202→
+  1203→**From KSh 150,000**
+  1204→
+  1205→For corporations, institutions, NGOs and organizations with more complex requirements.
+  1206→
+  1207→Includes discovery, UX/UI, custom development, CMS, integrations, analytics, SEO, security, performance optimization, deployment, training, documentation and post-launch support.
+  1208→
+  1209→**Final pricing is based on the approved project scope.**
+  1210→
+  1211→---
+  1212→
+  1213→# E-Commerce — Kenya
+  1214→
+  1215→### E-Commerce Starter
+  1216→
+  1217→**From KSh 90,000**
+  1218→
+  1219→For small and growing online stores.
+  1220→
+  1221→Includes product catalogue, categories, shopping cart, checkout, customer accounts, order management, payment integration, M-Pesa where applicable, notifications, SEO, analytics, security and training.
+  1222→
+  1223→---
+  1224→
+  1225→### E-Commerce Business
+  1226→
+  1227→**From KSh 160,000**
+  1228→
+  1229→For growing online businesses requiring inventory, advanced orders, payment integration, shipping configuration, coupons, analytics, SEO and enhanced performance.
+  1230→
+  1231→---
+  1232→
+  1233→### E-Commerce Professional
+  1234→
+  1235→**From KSh 275,000**
+  1236→
+  1237→For advanced online businesses requiring custom workflows, multiple integrations, advanced inventory, subscriptions, memberships, reporting, CRM or other specialized functionality.
+  1238→
+  1239→**Custom quotation required.**
+  1240→
+  1241→---
+  1242→
+  1243→# Custom Digital Systems
+  1244→
+  1245→We develop custom web applications including:
+  1246→
+  1247→* Client portals
+  1248→* Booking systems
+  1249→* CRM platforms
+  1250→* School management systems
+  1251→* Church management systems
+  1252→* Learning management systems
+  1253→* E-learning platforms
+  1254→* Business management systems
+  1255→* SaaS applications
+  1256→* Enterprise platforms
+  1257→
+  1258→### Discovery & Specification
+  1259→
+  1260→**From KSh 25,000**
+  1261→
+  1262→We analyse your requirements and produce a documented technical and project plan before development begins.
+  1263→
+  1264→### Custom Development
+  1265→
+  1266→**From KSh 150,000**
+  1267→
+  1268→Every custom system is individually scoped and quoted.
+  1269→
+  1270→---
+  1271→
+  1272→# Managed Hosting
+  1273→
+  1274→### Host Essential
+  1275→
+  1276→**KSh 4,500/year**
+  1277→
+  1278→Hosting, SSL, DNS management, backups, monitoring and basic technical support.
+  1279→
+  1280→### Host Business
+  1281→
+  1282→**KSh 8,500/year**
+  1283→
+  1284→Additional resources, email, backups, security checks, performance monitoring, migration assistance and priority support.
+  1285→
+  1286→### Host Professional
+  1287→
+  1288→**KSh 15,000/year**
+  1289→
+  1290→Enhanced resources, backups, security monitoring, performance monitoring, staging where applicable and priority technical support.
+  1291→
+  1292→### Managed Cloud
+  1293→
+  1294→**From KSh 30,000/year**
+  1295→
+  1296→For web applications, APIs, SaaS platforms, portals and higher-resource websites.
+  1297→
+  1298→---
+  1299→
+  1300→# Website Care & Maintenance
+  1301→
+  1302→### Care Essential
+  1303→
+  1304→**KSh 5,000/month**
+  1305→
+  1306→Updates, backups, security checks, uptime monitoring, minor fixes and limited content support.
+  1307→
+  1308→### Care Business
+  1309→
+  1310→**KSh 10,000/month**
+  1311→
+  1312→Includes security monitoring, performance monitoring, content updates, SEO health checks, analytics review, monthly reporting and additional support hours.
+  1313→
+  1314→### Care Professional
+  1315→
+  1316→**KSh 20,000/month**
+  1317→
+  1318→Includes proactive security, advanced monitoring, backups, SEO monitoring, content management, development support and priority service.
+  1319→
+  1320→### Care Enterprise
+  1321→
+  1322→**From KSh 40,000/month**
+  1323→
+  1324→For e-commerce, SaaS, portals, institutional systems and mission-critical websites.
+  1325→
+  1326→---
+  1327→
+  1328→# International Pricing
+  1329→
+  1330→BazionWeb provides separate international pricing in USD.
+  1331→
+  1332→### Websites
+  1333→
+  1334→**Launch — $495**
+  1335→
+  1336→**Business — $1,250**
+  1337→
+  1338→**Professional — $2,250**
+  1339→
+  1340→**Corporate — From $4,000**
+  1341→
+  1342→### E-Commerce
+  1343→
+  1344→**Starter — $1,500**
+  1345→
+  1346→**Business — $2,500**
+  1347→
+  1348→**Professional — $4,500+**
+  1349→
+  1350→### Custom Applications
+  1351→
+  1352→**Discovery — $500+**
+  1353→
+  1354→**Custom Development — From $5,000**
+  1355→
+  1356→**Enterprise — Custom**
+  1357→
+  1358→### Managed Hosting
+  1359→
+  1360→**Essential — $60/year**
+  1361→
+  1362→**Business — $120/year**
+  1363→
+  1364→**Professional — $240/year**
+  1365→
+  1366→**Managed Cloud — From $300/year**
+  1367→
+  1368→### Website Care
+  1369→
+  1370→**Essential — $75/month**
+  1371→
+  1372→**Business — $150/month**
+  1373→
+  1374→**Professional — $300/month**
+  1375→
+  1376→**Enterprise — $600+/month**
+  1377→
+  1378→International projects are quoted and invoiced in USD.
+  1379→
+  1380→---
+  1381→
+  1382→# Additional Services
+  1383→
+  1384→Additional pages, integrations, booking systems, payment gateways, advanced SEO, copywriting, migrations, custom APIs and other functionality are available as project add-ons.
+  1385→
+  1386→Third-party services such as domains, premium software, APIs, payment processor charges, email platforms, SMS services, stock media and cloud usage are billed separately unless specifically included in the project quotation.
+  1387→
+  1388→---
+  1389→
+  1390→# Our Pricing Principles
+  1391→
+  1392→### Transparent Scope
+  1393→
+  1394→Every project receives a documented scope and quotation.
+  1395→
+  1396→### Client Ownership
+  1397→
+  1398→Clients retain ownership of their domain, content and business data.
+  1399→
+  1400→### No Unnecessary Lock-In
+  1401→
+  1402→Clients can choose whether to continue hosting and maintenance services after project completion.
+  1403→
+  1404→### Professional Support
+  1405→
+  1406→Every website includes a defined post-launch support period.
+  1407→
+  1408→### Custom Solutions
+  1409→
+  1410→Complex projects are individually assessed rather than forced into an unsuitable package.
+  1411→
+  1412→### Secure by Design
+  1413→
+  1414→Security, backups, performance and maintainability are considered throughout the development process.
+  1415→
+  1416→---
+  1417→
+  1418→# Payment Terms
+  1419→
+  1420→Standard projects generally require a deposit before development begins.
+  1421→
+  1422→Typical structures:
+  1423→
+  1424→**Small projects:** 50% deposit + 50% before launch
+  1425→
+  1426→**Larger projects:** milestone-based payments
+  1427→
+  1428→The exact payment schedule is stated in each project proposal.
+  1429→
+  1430→---
+  1431→
+  1432→# Important
+  1433→
+  1434→Package prices are starting prices. The final quotation depends on the approved scope, number of pages, content requirements, integrations, functionality, design complexity and third-party services.
+  1435→
+  1436→**Need something beyond the standard packages?**
+  1437→
+  1438→Contact BazionWeb for a custom proposal.
+  1439→
+  1440→---
+  1441→
+  1442→# 34. And this should be the internal quotation rulebook
+  1443→
+  1444→I recommend keeping this **internal**, rather than publishing it all:
+  1445→
+  1446→# BazionWeb — Internal Pricing & Quotation Rules
+  1447→
+  1448→## 1. Pricing Principle
+  1449→
+  1450→Never quote a project solely according to the number of pages.
+  1451→
+  1452→Consider:
+  1453→
+  1454→* Scope
+  1455→* Functionality
+  1456→* Design complexity
+  1457→* Integrations
+  1458→* Content
+  1459→* User roles
+  1460→* Data requirements
+  1461→* Security requirements
+  1462→* Performance requirements
+  1463→* Third-party services
+  1464→* Timeline
+  1465→* Support requirements
+  1466→* Business criticality
+  1467→
+  1468→---
+  1469→
+  1470→## 2. Standard Website Classification
+  1471→
+  1472→### Launch
+  1473→
+  1474→Simple informational website.
+  1475→
+  1476→### Business
+  1477→
+  1478→Professional business website with CMS and standard integrations.
+  1479→
+  1480→### Professional
+  1481→
+  1482→Advanced organization website with stronger SEO, analytics, UX and integrations.
+  1483→
+  1484→### Corporate
+  1485→
+  1486→Custom organizational website requiring discovery and detailed project planning.
+  1487→
+  1488→---
+  1489→
+  1490→## 3. Custom Application Rule
+  1491→
+  1492→Any project involving two or more of the following should normally be treated as a custom application rather than a website:
+  1493→
+  1494→* Authentication
+  1495→* User accounts
+  1496→* Multiple user roles
+  1497→* Database-driven workflows
+  1498→* Dashboards
+  1499→* Complex payments
+  1500→* Booking engine
+  1501→* CRM
+  1502→* Inventory
+  1503→* Reporting
+  1504→* API integrations
+  1505→* Automated workflows
+  1506→* Complex administrative interface
+  1507→
+  1508→---
+  1509→
+  1510→## 4. Discovery
+  1511→
+  1512→Custom projects should begin with a discovery phase.
+  1513→
+  1514→Discovery should produce:
+  1515→
+  1516→* Requirements
+  1517→* User roles
+  1518→* Workflows
+  1519→* Feature list
+  1520→* Technical architecture
+  1521→* Database requirements
+  1522→* Integration requirements
+  1523→* Project milestones
+  1524→* Estimated development effort
+  1525→
+  1526→---
+  1527→
+  1528→## 5. Change Requests
+  1529→
+  1530→A change request includes:
+  1531→
+  1532→* New page outside approved scope
+  1533→* New feature
+  1534→* New integration
+  1535→* New workflow
+  1536→* Additional user role
+  1537→* Major design change
+  1538→* Additional functionality
+  1539→* Requirement introduced after approval
+  1540→
+  1541→Change requests must be priced before implementation.
+  1542→
+  1543→---
+  1544→
+  1545→## 6. Revisions
+  1546→
+  1547→A revision changes already-approved work.
+  1548→
+  1549→A new feature is not a revision.
+  1550→
+  1551→---
+  1552→
+  1553→## 7. Third-Party Costs
+  1554→
+  1555→Third-party costs must never be silently absorbed.
+  1556→
+  1557→Examples:
+  1558→
+  1559→* Domains
+  1560→* Premium plugins
+  1561→* APIs
+  1562→* SMS
+  1563→* Email platforms
+  1564→* Payment services
+  1565→* Cloud services
+  1566→* Stock photography
+  1567→* Premium fonts
+  1568→* External SaaS
+  1569→
+  1570→---
+  1571→
+  1572→## 8. Hosting
+  1573→
+  1574→Always distinguish:
+  1575→
+  1576→**Infrastructure cost**
+  1577→
+  1578→from
+  1579→
+  1580→**BazionWeb managed hosting service.**
+  1581→
+  1582→The latter may include:
+  1583→
+  1584→* Configuration
+  1585→* Monitoring
+  1586→* Backups
+  1587→* Security
+  1588→* DNS
+  1589→* Support
+  1590→* Migration
+  1591→* Maintenance
+  1592→
+  1593→---
+  1594→
+  1595→## 9. Maintenance
+  1596→
+  1597→Maintenance packages must define a monthly service allocation.
+  1598→
+  1599→Never offer unlimited development without a fair-use clause.
+  1600→
+  1601→---
+  1602→
+  1603→## 10. Client Ownership
+  1604→
+  1605→Unless otherwise contracted:
+  1606→
+  1607→The client owns:
+  1608→
+  1609→* Domain
+  1610→* Website content
+  1611→* Business data
+  1612→* Customer data
+  1613→* Brand assets
+  1614→
+  1615→Source-code ownership and licensing must be explicitly defined for custom software.
+  1616→
+  1617→---
+  1618→
+  1619→## 11. Payment
+  1620→
+  1621→No development begins until the agreed deposit is received.
+  1622→
+  1623→For milestone projects, each milestone should have:
+  1624→
+  1625→1. Deliverable
+  1626→2. Acceptance criteria
+  1627→3. Payment amount
+  1628→4. Approval point
+  1629→
+  1630→---
+  1631→
+  1632→## 12. Launch
+  1633→
+  1634→Final production deployment should normally occur after:
+  1635→
+  1636→* Final payment
+  1637→* Client acceptance
+  1638→* Required credentials received
+  1639→* Content approval
+  1640→* Domain/DNS access confirmed
+  1641→* Third-party services configured
+  1642→
+  1643→---
+  1644→
+  1645→## 13. Support
+  1646→
+  1647→Included support covers defects and agreed implementation issues.
+  1648→
+  1649→It does not automatically include:
+  1650→
+  1651→* New features
+  1652→* New pages
+  1653→* New integrations
+  1654→* New content campaigns
+  1655→* Marketing
+  1656→* SEO campaigns
+  1657→* Third-party outages
+  1658→
+  1659→---
+  1660→
+  1661→## 14. International Projects
+  1662→
+  1663→International projects are priced in USD.
+  1664→
+  1665→Do not simply convert Kenyan prices into USD.
+  1666→
+  1667→International proposals should include:
+  1668→
+  1669→* More formal discovery
+  1670→* Written scope
+  1671→* Clear milestones
+  1672→* Professional documentation
+  1673→* QA
+  1674→* Handover documentation
+  1675→* Defined support period
+  1676→* International payment terms
+  1677→
+  1678→---
+  1679→
+  1680→## 15. Rush Projects
+  1681→
+  1682→Rush work may attract:
+  1683→
+  1684→**+25% to +50%**
+  1685→
+  1686→depending on schedule and resource requirements.
+  1687→
+  1688→Rush availability is never guaranteed.
+  1689→
+  1690→---
+  1691→
+  1692→## 16. Pricing Validity
+  1693→
+  1694→Standard quotations should remain valid for:
+  1695→
+  1696→**30 days**
+  1697→
+  1698→unless otherwise stated.
+  1699→
+  1700→Third-party costs may change before project commencement.
+  1701→
+  1702→---
+  1703→
+  1704→## 17. Minimum Margin Rule
+  1705→
+  1706→Every project must be reviewed internally for:
+  1707→
+  1708→* Labour
+  1709→* Infrastructure
+  1710→* Third-party costs
+  1711→* Project management
+  1712→* Risk
+  1713→* Support
+  1714→* Profit
+  1715→
+  1716→Never accept a project merely because the client agrees to the price.
+  1717→
+  1718→The project must remain commercially viable.
+  1719→
+  1720→---
+  1721→
+  1722→# 35. One final strategic recommendation
+  1723→
+  1724→I would **not launch all of this at once on the BazionWeb website**.
+  1725→
+  1726→The public navigation should be very simple:
+  1727→
+  1728→**Services**
+  1729→
+  1730→* Websites
+  1731→* E-Commerce
+  1732→* Custom Applications
+  1733→* Hosting
+  1734→* Maintenance
+  1735→
+  1736→**Pricing**
+  1737→
+  1738→* Kenya
+  1739→* International
+  1740→
+  1741→**Industries**
+  1742→
+  1743→* Businesses
+  1744→* Churches & Ministries
+  1745→* Schools & Institutions
+  1746→* NGOs
+  1747→* Professionals
+  1748→* Startups
+  1749→
+  1750→**Portfolio**
+  1751→
+  1752→**About**
+  1753→
+  1754→**Contact**
+  1755→
+  1756→Then the pricing page presents only the packages relevant to that customer.
+  1757→
+  1758→This gives BazionWeb a much more mature appearance than a site that simply says *"Website from KSh 10,000."*
+  1759→
+  1760→And importantly, the current market evidence supports having **both a productized low/mid-tier offering and a custom high-end path**: Kenyan providers publicly range from KSh 15k starter sites through KSh 80k e-commerce/custom offerings, while Nairobi agency benchmarks can be several multiples higher. ([Prime Code Technologies][1])
+  1761→
+  1762→**The pricing architecture above is therefore the structure I would use as BazionWeb's baseline 2026 price book—not as a claim that every project must be sold at those exact numbers.**
+  1763→
+  1764→[1]: https://www.primecode.co.ke/pricing/?utm_source=chatgpt.com "Website Prices in Kenya 2026 — Full Package Price List | PrimeCode"
+  1765→[2]: https://webdelo.com/blog/website-maintenance-cost?utm_source=chatgpt.com "Website Maintenance Cost 2026: Pricing Guide & Budget"
+  1766→[3]: https://hostingke.co.ke/services/maintenance?utm_source=chatgpt.com "Website Maintenance & Support in Kenya | HostingKE"
+  1767→[4]: https://drivon.co.ke/services/website-maintenance/?utm_source=chatgpt.com "Website Care Plans Nairobi | Website Maintenance | Drivon Systems"
+  1768→[5]: https://clutch.co/ke/web-designers/nairobi?utm_source=chatgpt.com "Top Web Design Companies in Nairobi - Sep 2026 Rankings | Clutch.co"
+  1769→

@@ -1,0 +1,929 @@
+     1→export type Market = 'kenya' | 'international';
+     2→
+     3→export interface PricePoint {
+     4→  amount: number | null;
+     5→  currency: 'KES' | 'USD';
+     6→  formatted: string;
+     7→  period?: 'one-time' | 'month' | 'year' | 'starting';
+     8→}
+     9→
+    10→export interface WebsitePlan {
+    11→  id: string;
+    12→  name: string;
+    13→  badge?: string;
+    14→  popular?: boolean;
+    15→  kenyaPrice: string;
+    16→  intlPrice: string;
+    17→  pages: string;
+    18→  timeline: string;
+    19→  revisions: string;
+    20→  support: string;
+    21→  description: string;
+    22→  targetAudience: string;
+    23→  deliverables: string[];
+    24→  ctaText: string;
+    25→  ctaHref: string;
+    26→}
+    27→
+    28→export interface EcommercePlan {
+    29→  id: string;
+    30→  name: string;
+    31→  badge?: string;
+    32→  popular?: boolean;
+    33→  kenyaPrice: string;
+    34→  intlPrice: string;
+    35→  products: string;
+    36→  support: string;
+    37→  description: string;
+    38→  features: string[];
+    39→  ctaText: string;
+    40→  ctaHref: string;
+    41→}
+    42→
+    43→export interface CustomSystemTier {
+    44→  category: string;
+    45→  kenyaStarting: string;
+    46→  intlStarting: string;
+    47→  description: string;
+    48→  examples: string[];
+    49→}
+    50→
+    51→export interface CarePlan {
+    52→  id: string;
+    53→  name: string;
+    54→  badge?: string;
+    55→  popular?: boolean;
+    56→  kenyaPrice: string;
+    57→  intlPrice: string;
+    58→  hours: string;
+    59→  description: string;
+    60→  features: string[];
+    61→  ctaHref: string;
+    62→}
+    63→
+    64→export interface HostingBillingCycle {
+    65→  term: 'monthly' | 'quarterly' | 'semi-annually' | 'annually' | 'biennially' | 'triennially';
+    66→  label: string;
+    67→  durationMonths: number;
+    68→  kenyaPrice: string;
+    69→  intlPrice: string;
+    70→  kenyaMonthlyEquivalent: string;
+    71→  intlMonthlyEquivalent: string;
+    72→  discountBadge?: string;
+    73→  popular?: boolean;
+    74→}
+    75→
+    76→export interface HostingPlan {
+    77→  id: string;
+    78→  name: string;
+    79→  badge?: string;
+    80→  popular?: boolean;
+    81→  kenyaPrice: string;
+    82→  intlPrice: string;
+    83→  billingPeriod: string;
+    84→  resources: string;
+    85→  support: string;
+    86→  description: string;
+    87→  features: string[];
+    88→  ctaText: string;
+    89→  ctaHref: string;
+    90→  billingCycles?: HostingBillingCycle[];
+    91→}
+    92→
+    93→export interface DomainPlan {
+    94→  id: 'domain-existing' | 'domain-co-ke' | 'domain-com' | 'domain-org';
+    95→  name: string;
+    96→  badge?: string;
+    97→  popular?: boolean;
+    98→  isExisting?: boolean;
+    99→  kenyaPrice: string;
+   100→  intlPrice: string;
+   101→  rawKes: number;
+   102→  rawUsd: number;
+   103→  billingPeriod: 'one-time' | 'year';
+   104→  description: string;
+   105→  features: string[];
+   106→}
+   107→
+   108→export interface CommercialFlowStep {
+   109→  step: 1 | 2 | 3 | 4;
+   110→  id: 'websites' | 'domains' | 'hosting' | 'plans';
+   111→  title: string;
+   112→  shortTitle: string;
+   113→  subtitle: string;
+   114→  mandatory: boolean;
+   115→  badgeLabel: string;
+   116→}
+   117→
+   118→export const COMMERCIAL_FLOW_STEPS: CommercialFlowStep[] = [
+   119→  {
+   120→    step: 1,
+   121→    id: 'websites',
+   122→    title: '1. Website / App & Add-Ons',
+   123→    shortTitle: '1. Website & Add-Ons',
+   124→    subtitle: 'Start with an existing website (bring your own) or pick a new build package, plus any optional add-ons.',
+   125→    mandatory: true,
+   126→    badgeLabel: 'Step 1 · Required',
+   127→  },
+   128→  {
+   129→    step: 2,
+   130→    id: 'domains',
+   131→    title: '2. Domain Name',
+   132→    shortTitle: '2. Domain',
+   133→    subtitle: 'Connect a domain you already own or register a new .co.ke, .com, or .org domain.',
+   134→    mandatory: true,
+   135→    badgeLabel: 'Step 2 · Required',
+   136→  },
+   137→  {
+   138→    step: 3,
+   139→    id: 'hosting',
+   140→    title: '3. Managed Hosting Package',
+   141→    shortTitle: '3. Hosting',
+   142→    subtitle: 'Choose your cloud container & SSL hosting tier for fast, reliable online visibility.',
+   143→    mandatory: true,
+   144→    badgeLabel: 'Step 3 · Required',
+   145→  },
+   146→  {
+   147→    step: 4,
+   148→    id: 'plans',
+   149→    title: '4. Website Care & Maintenance Plan',
+   150→    shortTitle: '4. Care Plan (Optional)',
+   151→    subtitle: 'Optional ongoing updates, backups & priority developer hours — or stick with the included launch warranty.',
+   152→    mandatory: false,
+   153→    badgeLabel: 'Step 4 · Optional',
+   154→  },
+   155→];
+   156→
+   157→export const EXISTING_WEBSITE_PACKAGE: WebsitePlan = {
+   158→  id: 'existing',
+   159→  name: 'Existing Website (Bring Your Own)',
+   160→  badge: 'Already Have a Site',
+   161→  kenyaPrice: 'KSh 0',
+   162→  intlPrice: '$0',
+   163→  pages: 'Existing Website / Web App',
+   164→  timeline: '1–3 working days onboarding',
+   165→  revisions: 'Compatibility & DNS Audit',
+   166→  support: 'Free migration & SSL readiness check',
+   167→  targetAudience: 'Clients who already have a built website or application and want domain connection, managed hosting, care, or feature add-ons.',
+   168→  description: 'Already have a website built? Select this package to onboard your existing site at zero build cost, then pick any add-ons, domain, hosting, and optional care plan.',
+   169→  deliverables: [
+   170→    'Technical compatibility & stack audit for your existing site',
+   171→    'Zero-downtime deployment & container environment setup',
+   172→    'Automated SSL certificate & Cloudflare CDN routing',
+   173→    'Ready to attach any feature Add-Ons (M-Pesa, SEO, Booking, Admin Hub)',
+   174→    'Seamless connection to your existing or new domain name',
+   175→    'Direct onboarding into Managed Hosting & optional Care Plan',
+   176→  ],
+   177→  ctaText: 'Use My Existing Website',
+   178→  ctaHref: '/quote?package=existing',
+   179→};
+   180→
+   181→export const DOMAIN_PACKAGES: DomainPlan[] = [
+   182→  {
+   183→    id: 'domain-existing',
+   184→    name: 'I Already Own a Domain',
+   185→    badge: 'Bring Your Own Domain',
+   186→    isExisting: true,
+   187→    kenyaPrice: 'KSh 0 (Included)',
+   188→    intlPrice: '$0 (Included)',
+   189→    rawKes: 0,
+   190→    rawUsd: 0,
+   191→    billingPeriod: 'one-time',
+   192→    description: 'Keep your existing registrar and point your DNS records to our managed cloud, or transfer management cleanly.',
+   193→    features: [
+   194→      'Free DNS zone configuration & propagation check',
+   195→      'Automated SSL/TLS HTTPS certificate provisioning',
+   196→      'Custom business email MX & SPF/DKIM record preservation',
+   197→      '100% domain ownership remains in your name',
+   198→    ],
+   199→  },
+   200→  {
+   201→    id: 'domain-co-ke',
+   202→    name: 'Register .co.ke / .or.ke Domain',
+   203→    badge: 'Popular in Kenya',
+   204→    popular: true,
+   205→    kenyaPrice: 'KSh 1,500/year',
+   206→    intlPrice: '$15/year',
+   207→    rawKes: 1500,
+   208→    rawUsd: 15,
+   209→    billingPeriod: 'year',
+   210→    description: 'Official KENIC East African domain registration (.co.ke, .or.ke, .me.ke) registered 100% under your organization.',
+   211→    features: [
+   212→      '1-year official .co.ke / .or.ke domain registration',
+   213→      'Cloudflare Anycast DNS & DDoS protection included',
+   214→      'Automated Let’s Encrypt SSL certificate renewal',
+   215→      'Registered directly under your legal business identity',
+   216→    ],
+   217→  },
+   218→  {
+   219→    id: 'domain-com',
+   220→    name: 'Register .com / .net Domain',
+   221→    badge: 'Global Standard',
+   222→    kenyaPrice: 'KSh 2,500/year',
+   223→    intlPrice: '$20/year',
+   224→    rawKes: 2500,
+   225→    rawUsd: 20,
+   226→    billingPeriod: 'year',
+   227→    description: 'Universal commercial .com or .net domain name for local and international brand authority.',
+   228→    features: [
+   229→      '1-year .com or .net domain name registration',
+   230→      'Free WHOIS domain privacy protection included',
+   231→      'Managed Anycast DNS & instant SSL activation',
+   232→      'Full registrar transfer & ownership control',
+   233→    ],
+   234→  },
+   235→  {
+   236→    id: 'domain-org',
+   237→    name: 'Register .org / .africa / .io Domain',
+   238→    badge: 'NGOs & Tech',
+   239→    kenyaPrice: 'KSh 3,500/year',
+   240→    intlPrice: '$28/year',
+   241→    rawKes: 3500,
+   242→    rawUsd: 28,
+   243→    billingPeriod: 'year',
+   244→    description: 'Specialized top-level domains for NGOs, foundations, pan-African enterprises, and technology startups.',
+   245→    features: [
+   246→      '1-year .org, .africa, or .io domain registration',
+   247→      'WHOIS privacy & DNSSEC security protection',
+   248→      'Automated HTTPS SSL & email DNS readiness',
+   249→      'Full client ownership & renewal alerts',
+   250→    ],
+   251→  },
+   252→];
+   253→
+   254→export interface AddOnItem {
+   255→  id: string;
+   256→  name: string;
+   257→  category: 'feature' | 'integration' | 'marketing' | 'workflow';
+   258→  kenyaPrice: string;
+   259→  intlPrice: string;
+   260→  description: string;
+   261→  rawKes: number;
+   262→  rawUsd: number;
+   263→}
+   264→
+   265→export const WEBSITE_PACKAGES: WebsitePlan[] = [
+   266→  {
+   267→    id: 'launch',
+   268→    name: 'Launch',
+   269→    kenyaPrice: 'KSh 25,000',
+   270→    intlPrice: '$450',
+   271→    pages: 'Up to 5 pages',
+   272→    timeline: '10–15 working days (2–3 weeks)',
+   273→    revisions: '1 revision round',
+   274→    support: '14-day post-launch support',
+   275→    targetAudience: 'Individuals, startups and small businesses getting online with modern authority.',
+   276→    description: 'A polished, fast-loading digital storefront with mobile optimization and direct contact channels.',
+   277→    deliverables: [
+   278→      'Responsive mobile-first layout',
+   279→      'Home, About, Services, Contact & Portfolio',
+   280→      'Interactive contact form & WhatsApp direct chat',
+   281→      'Google Maps & social media integration',
+   282→      'Basic technical SEO foundation & meta tags',
+   283→      'Automated SSL certificate configuration',
+   284→      'Google Analytics / privacy-first telemetry',
+   285→      'Fast CDN deployment & domain DNS setup',
+   286→      '1 revision round before sign-off',
+   287→      '14-day defect warranty & post-launch support',
+   288→    ],
+   289→    ctaText: 'Start with Launch',
+   290→    ctaHref: '/quote?package=launch',
+   291→  },
+   292→  {
+   293→    id: 'business',
+   294→    name: 'Business',
+   295→    badge: 'Most Popular',
+   296→    popular: true,
+   297→    kenyaPrice: 'KSh 90,000',   // ← canonical: priceBooks.ts KE-2026-v1
+   298→    intlPrice: '$950',          // ← canonical: priceBooks.ts GLOBAL-2026-v1
+   299→    pages: 'Up to 10 pages',
+   300→    timeline: '15–20 working days (3–4 weeks)',
+   301→    revisions: '2 revision rounds',
+   302→    support: '30-day post-launch support',
+   303→    targetAudience: 'Recommended for growing SMEs, churches, schools, NGOs, consultants and institutions.',
+   304→    description: 'Tailored corporate design with CMS content management, blog engine, lead-capture, and SEO hardening.',
+   305→    deliverables: [
+   306→      'Custom UI/UX website architecture',
+   307→      'Full CMS integration (self-manage text & media)',
+   308→      'Blog / news / announcements engine',
+   309→      'Advanced multi-field lead-generation forms',
+   310→      'Technical SEO, XML sitemap & Google Search Console setup',
+   311→      'Speed optimization & WebP image pipeline',
+   312→      'Enterprise security headers & hardening',
+   313→      'Automated backup configuration',
+   314→      'Google Analytics 4 & conversion event tracking',
+   315→      '1-on-1 administrator training session',
+   316→      '2 revision rounds included',
+   317→      '30-day post-launch technical support',
+   318→    ],
+   319→    ctaText: 'Choose Business',
+   320→    ctaHref: '/quote?package=business',
+   321→  },
+   322→  {
+   323→    id: 'professional',
+   324→    name: 'Professional',
+   325→    badge: 'Established Orgs',
+   326→    kenyaPrice: 'KSh 160,000',  // ← canonical: priceBooks.ts KE-2026-v1
+   327→    intlPrice: '$1,750',        // ← canonical: priceBooks.ts GLOBAL-2026-v1
+   328→    pages: 'Up to 15 pages',
+   329→    timeline: '4–6 weeks',
+   330→    revisions: '2 revision rounds',
+   331→    support: '60-day post-launch support',
+   332→    targetAudience: 'Established companies and multi-department organizations needing advanced presence & integrations.',
+   333→    description: 'High-performance digital presence with structured data, newsletter pipelines, search, and document centers.',
+   334→    deliverables: [
+   335→      'Bespoke Figma UI/UX design prototype',
+   336→      'Up to 15 structured, conversion-engineered pages',
+   337→      'Full CMS with multi-author workflows',
+   338→      'Site-wide live search & document download library',
+   339→      'Newsletter subscription integration (Mailchimp/Brevo)',
+   340→      'Advanced Schema.org structured data & rich snippets',
+   341→      'Full conversion funnels & goal tracking',
+   342→      'Advanced Core Web Vitals optimization',
+   343→      'Third-party software & API integrations',
+   344→      'Security audit & automated disaster recovery setup',
+   345→      '2 revision rounds included',
+   346→      '60-day priority support & monitoring',
+   347→    ],
+   348→    ctaText: 'Choose Professional',
+   349→    ctaHref: '/quote?package=professional',
+   350→  },
+   351→  {
+   352→    id: 'corporate',
+   353→    name: 'Corporate & Custom',
+   354→    badge: 'Enterprise',
+   355→    kenyaPrice: 'From KSh 320,000', // ← canonical: priceBooks.ts KE-2026-v1
+   356→    intlPrice: 'From $3,600',       // ← canonical: priceBooks.ts GLOBAL-2026-v1
+   357→    pages: 'Unlimited / Custom Scoped',
+   358→    timeline: '6–10 weeks',
+   359→    revisions: 'Defined in Contract',
+   360→    support: '90-day dedicated warranty',
+   361→    targetAudience: 'Corporations, universities, regional NGOs, large ministries and multi-entity institutions.',
+   362→    description: 'Full discovery, custom software engineering, specialized integrations, SLA guarantees and formal handover.',
+   363→    deliverables: [
+   364→      'Comprehensive discovery & technical requirements spec',
+   365→      'Information architecture & multi-stakeholder design reviews',
+   366→      'Custom frontend & backend web applications',
+   367→      'Enterprise CMS or headless architecture',
+   368→      'Custom database schemas & third-party API sync',
+   369→      'Enterprise security compliance & OWASP audit',
+   370→      'End-to-end automated testing & staging QA environment',
+   371→      'Staff training workshops & administrator manual',
+   372→      'Dedicated project manager & formal milestone sign-offs',
+   373→      '90-day priority SLA warranty and handover',
+   374→    ],
+   375→    ctaText: 'Request Custom Proposal',
+   376→    ctaHref: '/contact?service=corporate',
+   377→  },
+   378→];
+   379→
+   380→export const ECOMMERCE_PACKAGES: EcommercePlan[] = [
+   381→  {
+   382→    id: 'ecom-starter',
+   383→    name: 'E-Commerce Starter',
+   384→    kenyaPrice: 'KSh 90,000',   // ← matches priceBooks.ts
+   385→    intlPrice: '$890',          // ← canonical: priceBooks.ts GLOBAL-2026-v1
+   386→    products: 'Up to 30 products',
+   387→    support: '30-day support',
+   388→    description: 'For boutiques, artisans, and retailers launching their first professional transactional store.',
+   389→    features: [
+   390→      'Product catalogue & category filtering',
+   391→      'Shopping cart & streamlined mobile checkout',
+   392→      'Customer accounts & order status tracking',
+   393→      'M-Pesa Daraja payment integration (Kenya)',
+   394→      'Stripe & credit card payment gateway',
+   395→      'Automated customer & admin order email alerts',
+   396→      'Basic delivery zones & shipping fee rules',
+   397→      'Catalogue search & promotional banners',
+   398→      'Security SSL, backup configuration & store training',
+   399→      '30-day post-launch technical support',
+   400→    ],
+   401→    ctaText: 'Launch Online Store',
+   402→    ctaHref: '/quote?package=ecom-starter',
+   403→  },
+   404→  {
+   405→    id: 'ecom-business',
+   406→    name: 'E-Commerce Business',
+   407→    badge: 'Recommended Retail',
+   408→    popular: true,
+   409→    kenyaPrice: 'KSh 175,000',  // ← canonical: priceBooks.ts KE-2026-v1
+   410→    intlPrice: '$1,650',        // ← canonical: priceBooks.ts GLOBAL-2026-v1
+   411→    products: '100+ products',
+   412→    support: '90-day support',
+   413→    description: 'For established brands requiring inventory sync, discount coupons, advanced shipping, and high performance.',
+   414→    features: [
+   415→      '100+ product catalogue with multi-variant options (size, color)',
+   416→      'Automated stock/inventory alerts & out-of-stock management',
+   417→      'Integrated M-Pesa STK Push + International Cards + PayPal',
+   418→      'Coupons, discount rules & promotional engines',
+   419→      'Dynamic shipping calculations by location/weight',
+   420→      'Automated tax & VAT invoice generation',
+   421→      'Abandoned cart recovery alerts',
+   422→      'Full e-commerce analytics & Facebook Pixel / GA4 setup',
+   423→      'Core Web Vitals performance optimization for fast checkout',
+   424→      '90-day dedicated post-launch support',
+   425→    ],
+   426→    ctaText: 'Build E-Commerce Business',
+   427→    ctaHref: '/quote?package=ecom-business',
+   428→  },
+   429→  {
+   430→    id: 'ecom-pro',
+   431→    name: 'E-Commerce Professional',
+   432→    badge: 'High-Volume & B2B',
+   433→    kenyaPrice: 'From KSh 320,000', // ← canonical: priceBooks.ts KE-2026-v1
+   434→    intlPrice: 'From $3,600',       // ← canonical: priceBooks.ts GLOBAL-2026-v1
+   435→    products: 'Enterprise Scale',
+   436→    support: 'Dedicated SLA',
+   437→    description: 'Bespoke commerce platforms with ERP/accounting integration, subscriptions, multi-vendor, or wholesale tiers.',
+   438→    features: [
+   439→      'Custom commerce workflows & B2B pricing tiers',
+   440→      'Multiple payment gateways & regional currency switching',
+   441→      'Direct shipping courier API integrations',
+   442→      'Accounting & ERP synchronization (QuickBooks/Xero/SAP)',
+   443→      'Recurring subscriptions & membership access portals',
+   444→      'Advanced customer segmentation & marketing automation',
+   445→      'Multi-admin role permissions & audit logging',
+   446→      'High-concurrency database architecture & caching',
+   447→      'Custom discovery & technical specification',
+   448→      'Dedicated engineering team & custom SLA',
+   449→    ],
+   450→    ctaText: 'Schedule Commerce Discovery',
+   451→    ctaHref: '/contact?service=ecommerce-enterprise',
+   452→  },
+   453→];
+   454→
+   455→export const CUSTOM_SYSTEM_TIERS: CustomSystemTier[] = [
+   456→  {
+   457→    category: 'Discovery & Specification Phase',
+   458→    kenyaStarting: 'KSh 25,000 – 75,000',
+   459→    intlStarting: '$500 – $1,500',
+   460→    description: 'Before writing code, we document your exact system architecture, workflows, database schema, and milestones. (Fee credited toward development if project proceeds).',
+   461→    examples: ['Requirements Document', 'Wireframes & UI Prototypes', 'Database Entity Models', 'API Roadmap & Cost Estimate'],
+   462→  },
+   463→  {
+   464→    category: 'Standalone Admin Media Hubs & Content Desks (Retrofit)',
+   465→    kenyaStarting: 'From KSh 45,000 – 85,000',
+   466→    intlStarting: 'From $490 – $890',
+   467→    description: 'Bespoke administrative control panels built to connect to your existing website. Empower non-technical staff to upload photos, swap banners, publish documents, and manage content with zero code.',
+   468→    examples: ['Media & Gallery Upload Desks', 'Banner & Campaign Controllers', 'PDF & Document Download Centers', 'Staff & Announcement Desks'],
+   469→  },
+   470→  {
+   471→    category: 'Client Portals & API Gateways',       // was: Booking Platforms
+   472→    kenyaStarting: 'From KSh 180,000',               // ← canonical: priceBooks.ts custom-tier-1
+   473→    intlStarting: 'From $2,200',                     // ← canonical: priceBooks.ts custom-tier-1
+   474→    description: 'Secure customer web applications with authenticated logins, appointment booking, file sharing, and self-service dashboards.',
+   475→    examples: ['Customer Account Portals', 'Appointment & Service Booking', 'Membership Hubs', 'Document Vaults'],
+   476→  },
+   477→  {
+   478→    category: 'CRMs & Institutional Management Systems',
+   479→    kenyaStarting: 'From KSh 200,000',
+   480→    intlStarting: 'From $3,900',
+   481→    description: 'Custom management systems tailored to your internal operational structure without recurring SaaS per-seat taxes.',
+   482→    examples: ['Church Management & Giving Systems', 'Lead & Deal Pipeline CRMs', 'Clinic/Patient Scheduling', 'Inventory & Asset Trackers'],
+   483→  },
+   484→  {
+   485→    category: 'School Portals & Learning Management (LMS)',
+   486→    kenyaStarting: 'From KSh 250,000 – 300,000',
+   487→    intlStarting: 'From $4,900',
+   488→    description: 'Full educational platforms with student admission, grading, course modules, quizzes, and automated certificate generation.',
+   489→    examples: ['School Management Portals', 'E-Learning & Video Courses', 'Student Grading & Fee Portals', 'Teacher/Parent Communication'],
+   490→  },
+   491→  {
+   492→    category: 'ERP, SaaS Platforms & Enterprise Portals',
+   493→    kenyaStarting: 'From KSh 500,000 – 750,000+',   // ← matches priceBooks.ts custom-tier-3: 750,000
+   494→    intlStarting: 'From $8,500 – $15,000+',         // ← matches priceBooks.ts custom-tier-3
+   495→    description: 'Multi-tenant software-as-a-service platforms, automated billing engines, and cross-department enterprise operational systems.',
+   496→    examples: ['SaaS Minimum Viable Products (MVP)', 'Custom ERP Modules', 'Supply Chain Portals', 'Financial Transaction Platforms'],
+   497→  },
+   498→];
+   499→
+   500→export const CARE_PLANS: CarePlan[] = [
+   501→  {
+   502→    id: 'care-essential',
+   503→    name: 'Care Essential',
+   504→    kenyaPrice: 'KSh 5,000/month',
+   505→    intlPrice: '$75/month',
+   506→    hours: '1 hour support/month',
+   507→    description: 'Peace-of-mind maintenance keeping your site secure, updated, and bug-free.',
+   508→    features: [
+   509→      'Monthly CMS core and plugin updates',
+   510→      'Verified offsite backups & restore tests',
+   511→      'Security patch monitoring & malware scans',
+   512→      '24/7 uptime monitoring with instant alert dispatch',
+   513→      'Minor bug fixes & broken link checks',
+   514→      '1 hour allocated for content edits or support',
+   515→      'Monthly digital health summary report',
+   516→    ],
+   517→    ctaHref: '/store?add=care-essential#plans',
+   518→  },
+   519→  {
+   520→    id: 'care-business',
+   521→    name: 'Care Business',
+   522→    badge: 'Most Popular',
+   523→    popular: true,
+   524→    kenyaPrice: 'KSh 10,000/month',
+   525→    intlPrice: '$150/month',
+   526→    hours: 'Up to 2 hours support/month',
+   527→    description: 'Proactive management with weekly update cycles, SEO health reviews, and priority turnaround.',
+   528→    features: [
+   529→      'Everything in Care Essential, plus:',
+   530→      'Weekly updates and plugin compatibility testing',
+   531→      'Daily automated backups',
+   532→      'Proactive security monitoring & firewall tuning',
+   533→      'Core Web Vitals & speed monitoring',
+   534→      'SEO health audits & indexation monitoring',
+   535→      'Monthly analytics review & actionable insights',
+   536→      'Up to 2 support hours for content & enhancements',
+   537→      'Same-day priority support response',
+   538→    ],
+   539→    ctaHref: '/store?add=care-business#plans',
+   540→  },
+   541→  {
+   542→    id: 'care-professional',
+   543→    name: 'Care Professional',
+   544→    badge: 'Mission-Critical',
+   545→    kenyaPrice: 'KSh 20,000/month',
+   546→    intlPrice: '$300/month',
+   547→    hours: 'Up to 5 hours support/month',
+   548→    description: 'Full digital engineering partnership for companies requiring ongoing development and optimization.',
+   549→    features: [
+   550→      'Everything in Care Business, plus:',
+   551→      'Proactive security auditing & penetration monitoring',
+   552→      'On-demand staging backups & rollbacks',
+   553→      'SEO keyword position & schema monitoring',
+   554→      'Active content publishing assistance',
+   555→      'Frontend & backend code development support',
+   556→      'Up to 5 dedicated engineering hours included',
+   557→      'Quarterly digital strategy & performance call',
+   558→      'Priority emergency response channel (WhatsApp & phone)',
+   559→    ],
+   560→    ctaHref: '/store?add=care-professional#plans',
+   561→  },
+   562→  {
+   563→    id: 'care-enterprise',
+   564→    name: 'Care Enterprise',
+   565→    kenyaPrice: 'From KSh 40,000/month',
+   566→    intlPrice: 'From $400/month',
+   567→    hours: 'Custom SLA allocation',
+   568→    description: 'Dedicated support agreements for high-revenue e-commerce, SaaS, institutions, and portals.',
+   569→    features: [
+   570→      'Custom SLA with guaranteed 15-minute P1 response',
+   571→      'Dedicated named technical account manager',
+   572→      'Disaster recovery drills & database failover testing',
+   573→      'High-traffic flash sale & campaign readiness prep',
+   574→      'Dedicated engineering sprint allocation',
+   575→      'Quarterly executive reviews',
+   576→      'Direct developer escalation hotline',
+   577→    ],
+   578→    ctaHref: '/store?add=care-enterprise#plans',
+   579→  },
+   580→];
+   581→
+   582→export const MANAGED_HOSTING_PLANS: HostingPlan[] = [
+   583→  {
+   584→    id: 'host-essential',
+   585→    name: 'Host Essential',
+   586→    kenyaPrice: 'KSh 4,500/year',
+   587→    intlPrice: '$49/year',
+   588→    billingPeriod: 'Billed annually',
+   589→    resources: '0.5 vCPU / 384 MB RAM, 10 GB NVMe SSD',
+   590→    support: 'Standard email support',
+   591→    description: 'Isolated container hosting with automated SSL, Cloudflare Edge CDN, and weekly R2 cloud backups.',
+   592→    features: [
+   593→      'Isolated Docker container (0.5 vCPU / 384 MB RAM burst)',
+   594→      '10 GB high-speed NVMe SSD & 100 GB/mo bandwidth',
+   595→      'Free automated SSL (HTTPS) & Cloudflare Edge CDN',
+   596→      'Professional email forwarding (@yourcompany.com)',
+   597→      'Automated weekly off-site R2 cloud backups',
+   598→      '99.9% uptime monitoring & container auto-healing',
+   599→      'Standard technical support',
+   600→    ],
+   601→    ctaText: 'Choose Host Essential',
+   602→    ctaHref: '/store?add=host-essential#hosting',
+   603→  },
+   604→  {
+   605→    id: 'host-business',
+   606→    name: 'Host Business',
+   607→    badge: 'Recommended',
+   608→    popular: true,
+   609→    kenyaPrice: 'KSh 8,500/year',
+   610→    intlPrice: '$99/year',
+   611→    billingPeriod: 'Billed annually',
+   612→    resources: '1.5 vCPU / 768 MB RAM, 25 GB NVMe, 5 Emails',
+   613→    support: 'Priority ticket support',
+   614→    description: '3x compute power with 5 corporate email inboxes, shared DB + Redis cache, and daily R2 backups.',
+   615→    features: [
+   616→      '3x compute allocation (1.5 vCPU / 768 MB RAM burst)',
+   617→      '25 GB NVMe SSD storage & 500 GB/mo bandwidth',
+   618→      'Up to 5 corporate email inboxes (SPF, DKIM & DMARC)',
+   619→      'Isolated PostgreSQL / MariaDB schema + Redis cache',
+   620→      'Automated daily off-site R2 backups (14-day retention)',
+   621→      'Free SSL, Cloudflare CDN, WAF & DDoS defense',
+   622→      'Staging environment & seamless free migration',
+   623→      'Priority ticket support response',
+   624→    ],
+   625→    ctaText: 'Choose Host Business',
+   626→    ctaHref: '/store?add=host-business#hosting',
+   627→  },
+   628→  {
+   629→    id: 'host-professional',
+   630→    name: 'Host Professional',
+   631→    badge: 'High Performance',
+   632→    kenyaPrice: 'KSh 15,000/year',
+   633→    intlPrice: '$189/year',
+   634→    billingPeriod: 'Billed annually',
+   635→    resources: '2.0 vCPU / 1.5 GB RAM, 50 GB NVMe, Redis Cache',
+   636→    support: 'Priority phone & ticket support',
+   637→    description: 'High-concurrency container hosting with isolated Redis 7 caching, 10 emails, and 30-day R2 snapshots.',
+   638→    features: [
+   639→      'High-concurrency compute (2.0 vCPU / 1.5 GB RAM burst)',
+   640→      '50 GB NVMe SSD storage & 1 TB/mo bandwidth',
+   641→      'Up to 10 corporate email inboxes (@yourcompany.com)',
+   642→      'Isolated Redis 7 in-memory object cache & ACL',
+   643→      'Enhanced daily R2 backup retention (30-day snapshots)',
+   644→      'Automated staging environment with Git deploy hooks',
+   645→      'Real-time uptime telemetry & proactive threat blocking',
+   646→      'Priority phone & direct engineering support',
+   647→    ],
+   648→    ctaText: 'Choose Host Professional',
+   649→    ctaHref: '/store?add=host-pro#hosting',
+   650→  },
+   651→  {
+   652→    id: 'host-cloud',
+   653→    name: 'Managed Cloud Cluster',
+   654→    badge: 'Multi-Cycle',
+   655→    popular: true,
+   656→    kenyaPrice: 'From KSh 3,200/mo',
+   657→    intlPrice: 'From $32/mo',
+   658→    billingPeriod: 'Flexible: Monthly, 3 Months, 6 Months, or Annually',
+   659→    resources: '4.0 vCPU / 2 GB+ RAM, 100 GB NVMe, Dedicated DB',
+   660→    support: 'Dedicated DevOps SLA',
+   661→    description: 'Fully isolated multi-container cloud cluster with dedicated PostgreSQL 16 and Redis 7 instances. Available with slight discounts for multi-month commitments.',
+   662→    billingCycles: [
+   663→      {
+   664→        term: 'monthly',
+   665→        label: 'Monthly (1 Month)',
+   666→        durationMonths: 1,
+   667→        kenyaPrice: 'KSh 3,200/mo',
+   668→        intlPrice: '$32/mo',
+   669→        kenyaMonthlyEquivalent: 'KSh 3,200/mo',
+   670→        intlMonthlyEquivalent: '$32/mo',
+   671→        discountBadge: 'Standard',
+   672→      },
+   673→      {
+   674→        term: 'quarterly',
+   675→        label: 'Quarterly (3 Months)',
+   676→        durationMonths: 3,
+   677→        kenyaPrice: 'KSh 9,120 / 3 mos',
+   678→        intlPrice: '$91 / 3 mos',
+   679→        kenyaMonthlyEquivalent: 'KSh 3,040/mo',
+   680→        intlMonthlyEquivalent: '$30.33/mo',
+   681→        discountBadge: 'Save 5%',
+   682→      },
+   683→      {
+   684→        term: 'semi-annually',
+   685→        label: 'Bi-Annual (6 Months)',
+   686→        durationMonths: 6,
+   687→        kenyaPrice: 'KSh 17,280 / 6 mos',
+   688→        intlPrice: '$172 / 6 mos',
+   689→        kenyaMonthlyEquivalent: 'KSh 2,880/mo',
+   690→        intlMonthlyEquivalent: '$28.67/mo',
+   691→        discountBadge: 'Save 10%',
+   692→      },
+   693→      {
+   694→        term: 'annually',
+   695→        label: 'Annual (12 Months)',
+   696→        durationMonths: 12,
+   697→        kenyaPrice: 'KSh 30,000/yr',
+   698→        intlPrice: '$300/yr',
+   699→        kenyaMonthlyEquivalent: 'KSh 2,500/mo',
+   700→        intlMonthlyEquivalent: '$25/mo',
+   701→        discountBadge: 'Save 22% (Best Value)',
+   702→        popular: true,
+   703→      },
+   704→      {
+   705→        term: 'biennially',
+   706→        label: 'Biennial (24 Months / 2 Years)',
+   707→        durationMonths: 24,
+   708→        kenyaPrice: 'KSh 52,224 / 2 yrs',
+   709→        intlPrice: '$522 / 2 yrs',
+   710→        kenyaMonthlyEquivalent: 'KSh 2,176/mo',
+   711→        intlMonthlyEquivalent: '$21.75/mo',
+   712→        discountBadge: 'Save 32%',
+   713→      },
+   714→      {
+   715→        term: 'triennially',
+   716→        label: 'Triennial (36 Months / 3 Years)',
+   717→        durationMonths: 36,
+   718→        kenyaPrice: 'KSh 69,120 / 3 yrs',
+   719→        intlPrice: '$691 / 3 yrs',
+   720→        kenyaMonthlyEquivalent: 'KSh 1,920/mo',
+   721→        intlMonthlyEquivalent: '$19.19/mo',
+   722→        discountBadge: 'Save 40%',
+   723→      },
+   724→    ],
+   725→    features: [
+   726→      'Dedicated container cluster (4.0 vCPU / 2 GB+ RAM)',
+   727→      '100 GB NVMe SSD storage & 2 TB/mo bandwidth (10 Gbps)',
+   728→      'Up to 25 corporate email accounts & custom routing',
+   729→      'Dedicated standalone PostgreSQL 16 & Redis 7 instances',
+   730→      'Automated CI/CD pipelines & zero-downtime releases',
+   731→      'Custom Cloudflare WAF, rate-limiting & daily R2 backups',
+   732→      '24/7 server health telemetry & direct engineer SLA',
+   733→    ],
+   734→    ctaText: 'Consult Cloud Architect',
+   735→    ctaHref: '/contact?service=managed-cloud',
+   736→  },
+   737→];
+   738→
+   739→export const ADD_ON_RATE_CARD: AddOnItem[] = [
+   740→  {
+   741→    id: 'extra-page',
+   742→    name: 'Additional Page',
+   743→    category: 'feature',
+   744→    kenyaPrice: 'KSh 2,000',
+   745→    intlPrice: '$40',
+   746→    description: 'Fully designed and responsive page adhering to your design system.',
+   747→    rawKes: 2000,
+   748→    rawUsd: 40,
+   749→  },
+   750→  {
+   751→    id: 'addon-admin-dashboard',
+   752→    name: 'Bespoke Client Admin & Media Upload Hub',
+   753→    category: 'feature',
+   754→    kenyaPrice: 'KSh 25,000',
+   755→    intlPrice: '$299',
+   756→    description: 'Branded admin portal to upload project photos, swap banners, publish PDFs, and toggle noticebars.',
+   757→    rawKes: 25000,
+   758→    rawUsd: 299,
+   759→  },
+   760→  {
+   761→    id: 'blog-news',
+   762→    name: 'Blog / News Engine',
+   763→    category: 'feature',
+   764→    kenyaPrice: 'KSh 7,500',
+   765→    intlPrice: '$120',
+   766→    description: 'Full article CMS, categories, author bio, social sharing, and search.',
+   767→    rawKes: 7500,
+   768→    rawUsd: 120,
+   769→  },
+   770→  {
+   771→    id: 'advanced-form',
+   772→    name: 'Advanced Form / Survey',
+   773→    category: 'feature',
+   774→    kenyaPrice: 'KSh 5,000',
+   775→    intlPrice: '$80',
+   776→    description: 'Multi-step logic, file uploads, conditional fields, and CRM webhook.',
+   777→    rawKes: 5000,
+   778→    rawUsd: 80,
+   779→  },
+   780→  {
+   781→    id: 'booking-system',
+   782→    name: 'Online Booking System',
+   783→    category: 'feature',
+   784→    kenyaPrice: 'From KSh 15,000',
+   785→    intlPrice: 'From $220',
+   786→    description: 'Calendar scheduling, appointment reminders, and automated calendar sync.',
+   787→    rawKes: 15000,
+   788→    rawUsd: 220,
+   789→  },
+   790→  {
+   791→    id: 'payment-gateway',
+   792→    name: 'Card Payment Gateway',
+   793→    category: 'integration',
+   794→    kenyaPrice: 'From KSh 10,000',
+   795→    intlPrice: 'From $150',
+   796→    description: 'Stripe, PayPal, or PesaPal secure card processing integration.',
+   797→    rawKes: 10000,
+   798→    rawUsd: 150,
+   799→  },
+   800→  {
+   801→    id: 'mpesa-integration',
+   802→    name: 'M-Pesa STK Push Integration',
+   803→    category: 'integration',
+   804→    kenyaPrice: 'From KSh 10,000',
+   805→    intlPrice: 'From $150',
+   806→    description: 'Direct Safaricom Daraja STK Push prompt for instant Kenya mobile checkout.',
+   807→    rawKes: 10000,
+   808→    rawUsd: 150,
+   809→  },
+   810→  {
+   811→    id: 'newsletter',
+   812→    name: 'Newsletter Integration',
+   813→    category: 'marketing',
+   814→    kenyaPrice: 'KSh 5,000',
+   815→    intlPrice: '$80',
+   816→    description: 'Mailchimp or Brevo opt-in popups, footer forms, and welcome automated emails.',
+   817→    rawKes: 5000,
+   818→    rawUsd: 80,
+   819→  },
+   820→  {
+   821→    id: 'advanced-seo',
+   822→    name: 'Advanced SEO Foundation',
+   823→    category: 'marketing',
+   824→    kenyaPrice: 'From KSh 15,000',
+   825→    intlPrice: 'From $220',
+   826→    description: 'Structured Schema.org markup, keyword research, meta tuning, and canonical audit.',
+   827→    rawKes: 15000,
+   828→    rawUsd: 220,
+   829→  },
+   830→  {
+   831→    id: 'copywriting',
+   832→    name: 'Professional Copywriting',
+   833→    category: 'marketing',
+   834→    kenyaPrice: 'From KSh 10,000',
+   835→    intlPrice: 'From $180',
+   836→    description: 'Persuasive, conversion-driven copy for key landing pages and service decks.',
+   837→    rawKes: 10000,
+   838→    rawUsd: 180,
+   839→  },
+   840→  {
+   841→    id: 'migration',
+   842→    name: 'Website Migration',
+   843→    category: 'workflow',
+   844→    kenyaPrice: 'From KSh 5,000',
+   845→    intlPrice: 'From $80',
+   846→    description: 'Zero-downtime transfer of content, database, and DNS from your old host.',
+   847→    rawKes: 5000,
+   848→    rawUsd: 80,
+   849→  },
+   850→  {
+   851→    id: 'extra-revision',
+   852→    name: 'Additional Revision Round',
+   853→    category: 'workflow',
+   854→    kenyaPrice: 'KSh 3,000',
+   855→    intlPrice: '$50',
+   856→    description: 'One additional structured revision round beyond the package limit.',
+   857→    rawKes: 3000,
+   858→    rawUsd: 50,
+   859→  },
+   860→  {
+   861→    id: 'custom-api',
+   862→    name: 'Custom API Integration',
+   863→    category: 'integration',
+   864→    kenyaPrice: 'From KSh 15,000',
+   865→    intlPrice: 'From $240',
+   866→    description: 'Connect third-party SaaS, ERP, CRM, or external webhooks.',
+   867→    rawKes: 15000,
+   868→    rawUsd: 240,
+   869→  },
+   870→  {
+   871→    id: 'branded-sms',
+   872→    name: 'Branded SMS & Custom Sender ID',
+   873→    category: 'integration',
+   874→    kenyaPrice: 'KSh 18,500',
+   875→    intlPrice: '$220',
+   876→    description: 'Official Safaricom & Airtel alphanumeric Sender ID registration with automated transactional SMS triggers & 500 units.',
+   877→    rawKes: 18500,
+   878→    rawUsd: 220,
+   879→  },
+   880→  {
+   881→    id: 'rush-delivery',
+   882→    name: 'Priority / Rush Delivery',
+   883→    category: 'workflow',
+   884→    kenyaPrice: '+25% to +50%',
+   885→    intlPrice: '+25% to +50%',
+   886→    description: 'Accelerated production schedule (subject to team capacity).',
+   887→    rawKes: 0,
+   888→    rawUsd: 0,
+   889→  },
+   890→];
+   891→
+   892→export const HOURLY_SUPPORT_RATES = {
+   893→  kenya: 'KSh 3,500/hour (minimum 1 hour)',
+   894→  international: '$50/hour (minimum 1 hour)',
+   895→};
+   896→
+   897→export const PRICING_PRINCIPLES = [
+   898→  {
+   899→    title: '100% Client Ownership',
+   900→    description:
+   901→      'You own your domain, website code, visual assets, customer data, and accounts. BazionWeb never holds domains or code hostage.',
+   902→  },
+   903→  {
+   904→    title: 'Transparent Documented Scope',
+   905→    description:
+   906→      'Every project receives a detailed scope, milestone plan, and quotation. No surprise invoices or hidden maintenance penalties.',
+   907→  },
+   908→  {
+   909→    title: 'Third-Party Cost Clarity',
+   910→    description:
+   911→      'Domain registrations, premium plugins, cloud hosting fees, SMS gateways, and payment gateway charges are billed at cost with zero hidden markups.',
+   912→  },
+   913→  {
+   914→    title: 'Structured Milestone Payments',
+   915→    description:
+   916→      'Standard projects operate on a 50% deposit and 50% on final launch sign-off. Larger enterprise projects follow structured 40% → 30% → 20% → 10% delivery milestones.',
+   917→  },
+   918→  {
+   919→    title: 'Defect Warranty & Included Support',
+   920→    description:
+   921→      'Every build includes a dedicated post-launch support window (Launch: 14 days, Business: 30 days, Professional: 60 days, Corporate: 90 days) to guarantee peace of mind.',
+   922→  },
+   923→  {
+   924→    title: 'No Mandatory Long-Term Lock-in',
+   925→    description:
+   926→      'You are free to host or maintain your website independently after launch, or subscribe to our managed care plans for hassle-free reliability.',
+   927→  },
+   928→];
+   929→

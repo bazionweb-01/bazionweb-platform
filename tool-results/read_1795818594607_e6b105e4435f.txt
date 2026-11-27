@@ -1,0 +1,1922 @@
+     1→/**
+     2→ * BazionWeb Versioned Commercial Price Books
+     3→ *
+     4→ * Implements architectural requirement:
+     5→ * - Two completely separate price books: KE-2026-v1 (KES) and GLOBAL-2026-v1 (USD)
+     6→ * - Versioned IDs (e.g. KE-2026-v1, GLOBAL-2026-v1)
+     7→ * - Structured query engine: getPrice(productId, marketCode)
+     8→ * - Locked proposal snapshot data structure
+     9→ */
+    10→
+    11→import { MarketCode, MARKETS } from './marketEngine';
+    12→
+    13→export type CommitmentCycle =
+    14→  | 'monthly'
+    15→  | 'quarterly'
+    16→  | 'semi-annually'
+    17→  | 'annually'
+    18→  | 'biennially'
+    19→  | 'triennially';
+    20→
+    21→export interface BillingCycleMeta {
+    22→  cycle: CommitmentCycle;
+    23→  enumValue: 'MONTHLY' | 'QUARTERLY' | 'SEMI_ANNUALLY' | 'ANNUAL' | 'BIENNIAL' | 'TRIENNIAL';
+    24→  label: string;
+    25→  pillLabel: string;
+    26→  durationMonths: number;
+    27→  discountPct: number;
+    28→  popular?: boolean;
+    29→}
+    30→
+    31→export const BILLING_CYCLES_META: BillingCycleMeta[] = [
+    32→  { cycle: 'monthly', enumValue: 'MONTHLY', label: 'Monthly', pillLabel: 'Monthly', durationMonths: 1, discountPct: 0 },
+    33→  { cycle: 'quarterly', enumValue: 'QUARTERLY', label: 'Quarterly', pillLabel: '3 Months (-5%)', durationMonths: 3, discountPct: 5 },
+    34→  { cycle: 'semi-annually', enumValue: 'SEMI_ANNUALLY', label: 'Bi-Annual', pillLabel: '6 Months (-10%)', durationMonths: 6, discountPct: 10 },
+    35→  { cycle: 'annually', enumValue: 'ANNUAL', label: '1 Year', pillLabel: '1 Year (-25%)', durationMonths: 12, discountPct: 25, popular: true },
+    36→  { cycle: 'biennially', enumValue: 'BIENNIAL', label: '2 Years', pillLabel: '2 Years (-32%)', durationMonths: 24, discountPct: 32 },
+    37→  { cycle: 'triennially', enumValue: 'TRIENNIAL', label: '3 Years', pillLabel: '3 Years (-40%)', durationMonths: 36, discountPct: 40 },
+    38→];
+    39→
+    40→export interface BillingOption {
+    41→  cycle: CommitmentCycle;
+    42→  enumValue?: 'MONTHLY' | 'QUARTERLY' | 'SEMI_ANNUALLY' | 'ANNUAL' | 'BIENNIAL' | 'TRIENNIAL';
+    43→  label: string;
+    44→  periodMonths: number;
+    45→  amount: number;
+    46→  monthlyEquivalent: number;
+    47→  discountPct: number;
+    48→  savingsText?: string;
+    49→  popular?: boolean;
+    50→  formatted: string;
+    51→  formattedMonthly: string;
+    52→}
+    53→
+    54→export function generateBillingCycles(
+    55→  baseMonthlyAmount: number,
+    56→  currency: 'KES' | 'USD' | 'EUR' | 'GBP',
+    57→  options?: {
+    58→    annualDiscountPct?: number;
+    59→    canonicalAnnualAmount?: number;
+    60→  }
+    61→): BillingOption[] {
+    62→  const isKes = currency === 'KES';
+    63→  const annualDiscount = options?.annualDiscountPct ?? (options?.canonicalAnnualAmount ? 25 : 20);
+    64→
+    65→  return BILLING_CYCLES_META.map((meta) => {
+    66→    const discount = meta.cycle === 'annually' ? annualDiscount : meta.discountPct;
+    67→    let amount: number;
+    68→    let monthlyEquivalent: number;
+    69→
+    70→    if (meta.cycle === 'annually' && options?.canonicalAnnualAmount != null) {
+    71→      amount = options.canonicalAnnualAmount;
+    72→      monthlyEquivalent = Math.round(amount / 12);
+    73→    } else {
+    74→      monthlyEquivalent = isKes
+    75→        ? Math.round(baseMonthlyAmount * (1 - discount / 100))
+    76→        : Math.round(baseMonthlyAmount * (1 - discount / 100) * 100) / 100;
+    77→      amount = isKes
+    78→        ? Math.round(monthlyEquivalent * meta.durationMonths)
+    79→        : Math.round(monthlyEquivalent * meta.durationMonths * 100) / 100;
+    80→    }
+    81→
+    82→    const formattedMonthly = `${formatCurrency(monthlyEquivalent, currency)}/mo`;
+    83→    const formatted = meta.durationMonths === 1
+    84→      ? formattedMonthly
+    85→      : `${formatCurrency(amount, currency)} / ${meta.durationMonths} mos`;
+    86→
+    87→    return {
+    88→      cycle: meta.cycle,
+    89→      enumValue: meta.enumValue,
+    90→      label: `${meta.label} (${meta.durationMonths} ${meta.durationMonths === 1 ? 'Month' : 'Months'})`,
+    91→      periodMonths: meta.durationMonths,
+    92→      amount,
+    93→      monthlyEquivalent,
+    94→      discountPct: discount,
+    95→      savingsText: discount > 0 ? `Save ${discount}%` : 'Standard rate',
+    96→      popular: meta.popular,
+    97→      formatted,
+    98→      formattedMonthly,
+    99→    };
+   100→  });
+   101→}
+   102→
+   103→export function getBillingCycleMeta(
+   104→  cycle: CommitmentCycle | BillingCycleMeta['enumValue'] | string
+   105→): BillingCycleMeta {
+   106→  const norm = String(cycle || '').toLowerCase().replace(/_/g, '-');
+   107→  return (
+   108→    BILLING_CYCLES_META.find(
+   109→      (m) => m.cycle === norm || m.enumValue.toLowerCase() === norm.replace(/-/g, '_')
+   110→    ) || BILLING_CYCLES_META[0]
+   111→  );
+   112→}
+   113→
+   114→export function calculatePlanCyclePrice(
+   115→  baseMonthlyAmount: number,
+   116→  cycle: CommitmentCycle | BillingCycleMeta['enumValue'] | string,
+   117→  options?: {
+   118→    annualDiscountPct?: number;
+   119→    canonicalAnnualAmount?: number;
+   120→    isKes?: boolean;
+   121→    currency?: 'KES' | 'USD' | 'EUR' | 'GBP';
+   122→  }
+   123→): {
+   124→  amount: number;
+   125→  monthlyEquivalent: number;
+   126→  discountPct: number;
+   127→  durationMonths: number;
+   128→  label: string;
+   129→  pillLabel: string;
+   130→  enumValue: BillingCycleMeta['enumValue'];
+   131→} {
+   132→  const meta = getBillingCycleMeta(cycle);
+   133→  const annualDiscount = options?.annualDiscountPct ?? (options?.canonicalAnnualAmount ? 25 : 20);
+   134→  const discount = meta.cycle === 'annually' ? annualDiscount : meta.discountPct;
+   135→  const isKes = options?.isKes ?? (options?.currency ? options.currency === 'KES' : true);
+   136→
+   137→  let amount: number;
+   138→  let monthlyEquivalent: number;
+   139→
+   140→  if (meta.cycle === 'annually' && options?.canonicalAnnualAmount != null) {
+   141→    amount = options.canonicalAnnualAmount;
+   142→    monthlyEquivalent = Math.round(amount / 12);
+   143→  } else {
+   144→    monthlyEquivalent = isKes
+   145→      ? Math.round(baseMonthlyAmount * (1 - discount / 100))
+   146→      : Math.round(baseMonthlyAmount * (1 - discount / 100) * 100) / 100;
+   147→    amount = isKes
+   148→      ? Math.round(monthlyEquivalent * meta.durationMonths)
+   149→      : Math.round(monthlyEquivalent * meta.durationMonths * 100) / 100;
+   150→  }
+   151→
+   152→  return {
+   153→    amount,
+   154→    monthlyEquivalent,
+   155→    discountPct: discount,
+   156→    durationMonths: meta.durationMonths,
+   157→    label: meta.label,
+   158→    pillLabel: meta.pillLabel,
+   159→    enumValue: meta.enumValue,
+   160→  };
+   161→}
+   162→
+   163→export interface CommercialPriceItem {
+   164→  productId: string;
+   165→  category: 'website' | 'ecommerce' | 'custom' | 'domain' | 'care' | 'hosting' | 'addon' | 'rate';
+   166→  name: string;
+   167→  amount: number;
+   168→  currency: 'KES' | 'USD' | 'EUR' | 'GBP';
+   169→  formatted: string;
+   170→  billingPeriod?: 'one-time' | 'month' | 'quarter' | 'half-year' | 'year' | 'starting';
+   171→  description?: string;
+   172→  deliverables?: string[];
+   173→  features?: string[];
+   174→  pages?: string;
+   175→  timeline?: string;
+   176→  supportWarranty?: string;
+   177→  badge?: string;
+   178→  popular?: boolean;
+   179→  billingOptions?: BillingOption[];
+   180→}
+   181→
+   182→export interface PriceBook {
+   183→  id: string; // e.g. "KE-2026-v1" or "GLOBAL-2026-v1"
+   184→  marketCode: MarketCode;
+   185→  marketName: string;
+   186→  version: string;
+   187→  currency: 'KES' | 'USD' | 'EUR' | 'GBP';
+   188→  currencySymbol: string;
+   189→  effectiveFrom: string;
+   190→  effectiveUntil: string;
+   191→  status: 'active' | 'archived' | 'draft';
+   192→  paymentRails: string[];
+   193→  items: Record<string, CommercialPriceItem>;
+   194→}
+   195→
+   196→// ─────────────────────────────────────────────────────────────────────────────
+   197→// 🇰🇪 KENYA PRICE BOOK (KE-2026-v1)
+   198→// ─────────────────────────────────────────────────────────────────────────────
+   199→export const PRICE_BOOK_KE_2026_V1: PriceBook = {
+   200→  id: 'KE-2026-v1',
+   201→  marketCode: 'KE',
+   202→  marketName: 'Kenya',
+   203→  version: '2026-v1',
+   204→  currency: 'KES',
+   205→  currencySymbol: 'KSh',
+   206→  effectiveFrom: '2026-01-01',
+   207→  effectiveUntil: '2026-12-31',
+   208→  status: 'active',
+   209→  paymentRails: ['M-Pesa STK Push', 'Local Visa / Mastercard'],
+   210→  items: {
+   211→    // Websites
+   212→    'website-existing': {
+   213→      productId: 'website-existing',
+   214→      category: 'website',
+   215→      name: 'Existing Website (Bring Your Own Site)',
+   216→      amount: 0,
+   217→      currency: 'KES',
+   218→      formatted: 'KSh 0 (Included Onboarding)',
+   219→      billingPeriod: 'one-time',
+   220→      pages: 'Existing site / app',
+   221→      timeline: '1–3 working days onboarding',
+   222→      supportWarranty: 'Compatibility & DNS check',
+   223→      badge: 'Already Have a Site',
+   224→      description: 'Connect your already-built website or web app to our domain, managed hosting, care plans, or feature add-ons.',
+   225→    },
+   226→    'website-launch': {
+   227→      productId: 'website-launch',
+   228→      category: 'website',
+   229→      name: 'Launch Website',
+   230→      amount: 25000,
+   231→      currency: 'KES',
+   232→      formatted: 'KSh 25,000',
+   233→      billingPeriod: 'one-time',
+   234→      pages: 'Up to 5 pages',
+   235→      timeline: '5–10 working days',
+   236→      supportWarranty: '14-day warranty',
+   237→      badge: 'Starter',
+   238→      description: 'Polished digital storefront with mobile optimization, WhatsApp chat, and basic SEO.',
+   239→    },
+   240→    'website-business': {
+   241→      productId: 'website-business',
+   242→      category: 'website',
+   243→      name: 'Business Website',
+   244→      amount: 90000,
+   245→      currency: 'KES',
+   246→      formatted: 'KSh 90,000',
+   247→      billingPeriod: 'one-time',
+   248→      pages: 'Up to 10 pages',
+   249→      timeline: '10–18 working days',
+   250→      supportWarranty: '30-day warranty',
+   251→      badge: 'Most Popular',
+   252→      popular: true,
+   253→      description: 'Engineered corporate site with headless CMS, analytics, lead funnels, and verified speed.',
+   254→    },
+   255→    'website-professional': {
+   256→      productId: 'website-professional',
+   257→      category: 'website',
+   258→      name: 'Professional Website',
+   259→      amount: 160000,
+   260→      currency: 'KES',
+   261→      formatted: 'KSh 160,000',
+   262→      billingPeriod: 'one-time',
+   263→      pages: 'Up to 15 pages',
+   264→      timeline: '15–25 working days',
+   265→      supportWarranty: '60-day warranty',
+   266→      badge: 'Advanced UX',
+   267→      description: 'High-growth multi-service portal with custom interactive calculators, animations, and CRM sync.',
+   268→    },
+   269→    'website-enterprise': {
+   270→      productId: 'website-enterprise',
+   271→      category: 'website',
+   272→      name: 'Enterprise Architecture',
+   273→      amount: 320000,
+   274→      currency: 'KES',
+   275→      formatted: 'From KSh 320,000',
+   276→      billingPeriod: 'starting',
+   277→      pages: 'Bespoke scope',
+   278→      timeline: '4–8 weeks',
+   279→      supportWarranty: '90-day warranty',
+   280→      badge: 'Tailored',
+   281→      description: 'Multi-brand digital ecosystem with custom backend integrations and dedicated SLA.',
+   282→    },
+   283→
+   284→    // E-Commerce
+   285→    'ecommerce-starter': {
+   286→      productId: 'ecommerce-starter',
+   287→      category: 'ecommerce',
+   288→      name: 'E-Commerce Starter',
+   289→      amount: 90000,
+   290→      currency: 'KES',
+   291→      formatted: 'KSh 90,000',
+   292→      billingPeriod: 'one-time',
+   293→      timeline: '10–18 working days',
+   294→      supportWarranty: '30-day warranty',
+   295→      description: 'Online store with up to 50 products, automated M-Pesa STK push & order notifications.',
+   296→    },
+   297→    'ecommerce-business': {
+   298→      productId: 'ecommerce-business',
+   299→      category: 'ecommerce',
+   300→      name: 'E-Commerce Business',
+   301→      amount: 175000,
+   302→      currency: 'KES',
+   303→      formatted: 'KSh 175,000',
+   304→      billingPeriod: 'one-time',
+   305→      popular: true,
+   306→      timeline: '3–5 weeks',
+   307→      supportWarranty: '60-day warranty',
+   308→      description: 'Full merchant setup with inventory sync, discount engines, courier integration, and card rails.',
+   309→    },
+   310→    'ecommerce-enterprise': {
+   311→      productId: 'ecommerce-enterprise',
+   312→      category: 'ecommerce',
+   313→      name: 'E-Commerce Enterprise',
+   314→      amount: 320000,
+   315→      currency: 'KES',
+   316→      formatted: 'From KSh 320,000',
+   317→      billingPeriod: 'starting',
+   318→      timeline: '6–10 weeks',
+   319→      supportWarranty: '90-day warranty',
+   320→      description: 'High-volume marketplace or multi-warehouse digital storefront with ERP connectors.',
+   321→    },
+   322→
+   323→    // Custom Systems
+   324→    'service-admin-hub-starter': {
+   325→      productId: 'service-admin-hub-starter',
+   326→      category: 'custom',
+   327→      name: 'Standalone Admin Media Hub (Retrofit)',
+   328→      amount: 45000,
+   329→      currency: 'KES',
+   330→      formatted: 'From KSh 45,000',
+   331→      billingPeriod: 'starting',
+   332→      badge: 'Retrofit Hub',
+   333→      deliverables: [
+   334→        'Dedicated Next.js admin portal on client subdomain',
+   335→        'Direct Cloudflare R2 / AWS S3 media asset engine',
+   336→        'Drag-and-drop banner, photo & document uploads',
+   337→        'Automatic WebP conversion & CDN asset delivery',
+   338→        'Live website webhook / cache sync',
+   339→        '1-on-1 staff handover & video walkthrough',
+   340→      ],
+   341→      description: 'Standalone administrative control panel engineered to connect to your existing website. Drag-and-drop media vault, banner controls, and secure cloud storage.',
+   342→    },
+   343→    'service-admin-hub-corporate': {
+   344→      productId: 'service-admin-hub-corporate',
+   345→      category: 'custom',
+   346→      name: 'Corporate Operations Desk & Multi-User Admin',
+   347→      amount: 85000,
+   348→      currency: 'KES',
+   349→      formatted: 'From KSh 85,000',
+   350→      billingPeriod: 'starting',
+   351→      badge: 'Multi-User RBAC',
+   352→      deliverables: [
+   353→        'Everything in Starter Hub, plus:',
+   354→        'Role-based access control (Admin, Editor, Contributor)',
+   355→        'Dynamic content collections (Team, Testimonials, Projects)',
+   356→        'Desktop & mobile live visual split-screen preview',
+   357→        'Audit log with revision rollback history',
+   358→        'Automated daily backup of uploaded assets',
+   359→      ],
+   360→      description: 'Multi-user role-based admin workstation with content collections, live preview, audit logs, webhook deployment, and dedicated R2 asset engine.',
+   361→    },
+   362→    'custom-tier-1': {
+   363→      productId: 'custom-tier-1',
+   364→      category: 'custom',
+   365→      name: 'Client Portals & API Gateways',
+   366→      amount: 180000,
+   367→      currency: 'KES',
+   368→      formatted: 'From KSh 180,000',
+   369→      billingPeriod: 'starting',
+   370→      description: 'Secure self-service client dashboard, booking engine, or API data integration.',
+   371→    },
+   372→    'custom-tier-2': {
+   373→      productId: 'custom-tier-2',
+   374→      category: 'custom',
+   375→      name: 'SaaS MVP & Internal Tools',
+   376→      amount: 350000,
+   377→      currency: 'KES',
+   378→      formatted: 'From KSh 350,000',
+   379→      billingPeriod: 'starting',
+   380→      description: 'Custom subscription application, multi-tenant database, role-based access, and workflows.',
+   381→    },
+   382→    'custom-tier-3': {
+   383→      productId: 'custom-tier-3',
+   384→      category: 'custom',
+   385→      name: 'Enterprise Core Platforms',
+   386→      amount: 750000,
+   387→      currency: 'KES',
+   388→      formatted: 'From KSh 750,000',
+   389→      billingPeriod: 'starting',
+   390→      description: 'Microservices, real-time analytics pipelines, high-availability architecture with dedicated engineering.',
+   391→    },
+   392→
+   393→    // Care Plans
+   394→    'care-essential': {
+   395→      productId: 'care-essential',
+   396→      category: 'care',
+   397→      name: 'Care Essential',
+   398→      amount: 5000,
+   399→      currency: 'KES',
+   400→      formatted: 'KSh 5,000/mo',
+   401→      billingPeriod: 'month',
+   402→      description: 'Offsite backups, security monitoring, CMS core updates, and 1 hour reserved maintenance.',
+   403→      billingOptions: generateBillingCycles(5000, 'KES', { annualDiscountPct: 20 }),
+   404→    },
+   405→    'care-business': {
+   406→      productId: 'care-business',
+   407→      category: 'care',
+   408→      name: 'Care Business',
+   409→      amount: 10000,
+   410→      currency: 'KES',
+   411→      formatted: 'KSh 10,000/mo',
+   412→      billingPeriod: 'month',
+   413→      popular: true,
+   414→      description: 'Daily backups, Web Vitals monitoring, SEO health checks, and 2 hours priority development.',
+   415→      billingOptions: generateBillingCycles(10000, 'KES', { annualDiscountPct: 20 }),
+   416→    },
+   417→    'care-professional': {
+   418→      productId: 'care-professional',
+   419→      category: 'care',
+   420→      name: 'Care Professional',
+   421→      amount: 20000,
+   422→      currency: 'KES',
+   423→      formatted: 'KSh 20,000/mo',
+   424→      billingPeriod: 'month',
+   425→      description: 'Active sprint development, 5 hours included engineering, quarterly strategy, and emergency response.',
+   426→      billingOptions: generateBillingCycles(20000, 'KES', { annualDiscountPct: 20 }),
+   427→    },
+   428→    'care-enterprise': {
+   429→      productId: 'care-enterprise',
+   430→      category: 'care',
+   431→      name: 'Care Enterprise',
+   432→      amount: 40000,
+   433→      currency: 'KES',
+   434→      formatted: 'KSh 40,000/mo',
+   435→      billingPeriod: 'month',
+   436→      description: 'Dedicated engineering pod, 24/7 SLA, and full-lifecycle cloud management.',
+   437→      billingOptions: generateBillingCycles(40000, 'KES', { annualDiscountPct: 20 }),
+   438→    },
+   439→
+   440→    // Domains
+   441→    'domain-existing': {
+   442→      productId: 'domain-existing',
+   443→      category: 'domain',
+   444→      name: 'Connect Existing Domain (DNS & SSL Setup)',
+   445→      amount: 0,
+   446→      currency: 'KES',
+   447→      formatted: 'KSh 0 (Included)',
+   448→      billingPeriod: 'one-time',
+   449→      badge: 'Bring Your Own Domain',
+   450→      description: 'Point your existing domain name to our managed DNS & automated SSL infrastructure at zero extra charge.',
+   451→    },
+   452→    'domain-co-ke': {
+   453→      productId: 'domain-co-ke',
+   454→      category: 'domain',
+   455→      name: '.co.ke / .or.ke / .me.ke Domain Registration',
+   456→      amount: 1500,
+   457→      currency: 'KES',
+   458→      formatted: 'KSh 1,500/yr',
+   459→      billingPeriod: 'year',
+   460→      popular: true,
+   461→      badge: 'Kenya Official TLD',
+   462→      description: 'Annual KENIC domain registration with managed DNS, WHOIS protection, and auto-renewing SSL.',
+   463→    },
+   464→    'domain-com': {
+   465→      productId: 'domain-com',
+   466→      category: 'domain',
+   467→      name: '.com / .net Global Domain Registration',
+   468→      amount: 2500,
+   469→      currency: 'KES',
+   470→      formatted: 'KSh 2,500/yr',
+   471→      billingPeriod: 'year',
+   472→      badge: 'Global Standard',
+   473→      description: 'International .com or .net commercial domain registration with DNS management and privacy protection.',
+   474→    },
+   475→    'domain-org': {
+   476→      productId: 'domain-org',
+   477→      category: 'domain',
+   478→      name: '.org / .africa / .io Domain Registration',
+   479→      amount: 3500,
+   480→      currency: 'KES',
+   481→      formatted: 'KSh 3,500/yr',
+   482→      billingPeriod: 'year',
+   483→      badge: 'Org & Tech TLD',
+   484→      description: 'Specialized domain registration for NGOs, institutions, pan-African brands, and technology startups.',
+   485→    },
+   486→
+   487→    // Hosting Plans
+   488→    'host-essential': {
+   489→      productId: 'host-essential',
+   490→      category: 'hosting',
+   491→      name: 'Essential Hosting',
+   492→      amount: 4500,
+   493→      currency: 'KES',
+   494→      formatted: 'KSh 4,500/yr',
+   495→      billingPeriod: 'year',
+   496→      description: 'Managed NVMe cloud container, automated SSL, weekly backups.',
+   497→      billingOptions: generateBillingCycles(500, 'KES', { canonicalAnnualAmount: 4500, annualDiscountPct: 25 }),
+   498→    },
+   499→    'host-business': {
+   500→      productId: 'host-business',
+   501→      category: 'hosting',
+   502→      name: 'Business Hosting',
+   503→      amount: 8500,
+   504→      currency: 'KES',
+   505→      formatted: 'KSh 8,500/yr',
+   506→      billingPeriod: 'year',
+   507→      popular: true,
+   508→      description: 'High-performance Edge CDN, automated daily snapshots, staging slot, and WAF protection.',
+   509→      billingOptions: generateBillingCycles(950, 'KES', { canonicalAnnualAmount: 8500, annualDiscountPct: 25 }),
+   510→    },
+   511→    'host-pro': {
+   512→      productId: 'host-pro',
+   513→      category: 'hosting',
+   514→      name: 'Host Professional',
+   515→      amount: 15000,
+   516→      currency: 'KES',
+   517→      formatted: 'KSh 15,000/yr',
+   518→      billingPeriod: 'year',
+   519→      description: 'Dedicated compute allocation, Redis object caching, 30-day snapshot backups.',
+   520→      billingOptions: generateBillingCycles(1667, 'KES', { canonicalAnnualAmount: 15000, annualDiscountPct: 25 }),
+   521→    },
+   522→    'host-professional': {
+   523→      productId: 'host-professional',
+   524→      category: 'hosting',
+   525→      name: 'Host Professional',
+   526→      amount: 15000,
+   527→      currency: 'KES',
+   528→      formatted: 'KSh 15,000/yr',
+   529→      billingPeriod: 'year',
+   530→      description: 'Dedicated compute allocation, Redis object caching, 30-day snapshot backups.',
+   531→      billingOptions: generateBillingCycles(1667, 'KES', { canonicalAnnualAmount: 15000, annualDiscountPct: 25 }),
+   532→    },
+   533→    'host-cloud': {
+   534→      productId: 'host-cloud',
+   535→      category: 'hosting',
+   536→      name: 'Managed Cloud Cluster',
+   537→      amount: 30000,
+   538→      currency: 'KES',
+   539→      formatted: 'From KSh 3,200/mo (KSh 30,000/yr)',
+   540→      billingPeriod: 'year',
+   541→      popular: true,
+   542→      badge: 'Multi-Cycle',
+   543→      description: 'Isolated Docker container orchestration, dedicated PostgreSQL 16 database, Redis cluster. Available on Monthly, 3-Month, 6-Month, or Annual billing with progressive commitment discounts.',
+   544→      billingOptions: generateBillingCycles(3200, 'KES', { canonicalAnnualAmount: 30000, annualDiscountPct: 22 }),
+   545→    },
+   546→    'host-cloud-monthly': {
+   547→      productId: 'host-cloud-monthly',
+   548→      category: 'hosting',
+   549→      name: 'Managed Cloud (Monthly)',
+   550→      amount: 3200,
+   551→      currency: 'KES',
+   552→      formatted: 'KSh 3,200/mo',
+   553→      billingPeriod: 'month',
+   554→      description: 'Dedicated Docker container cluster with PostgreSQL 16 & Redis (Monthly rolling term).',
+   555→    },
+   556→    'host-cloud-quarterly': {
+   557→      productId: 'host-cloud-quarterly',
+   558→      category: 'hosting',
+   559→      name: 'Managed Cloud (3 Months / Quarterly)',
+   560→      amount: 9120,
+   561→      currency: 'KES',
+   562→      formatted: 'KSh 9,120 / 3 mos (KSh 3,040/mo)',
+   563→      billingPeriod: 'quarter',
+   564→      badge: 'Save 5%',
+   565→      description: 'Dedicated Docker container cluster (Billed every 3 months with 5% discount).',
+   566→    },
+   567→    'host-cloud-semiannual': {
+   568→      productId: 'host-cloud-semiannual',
+   569→      category: 'hosting',
+   570→      name: 'Managed Cloud (6 Months / Semi-Annual)',
+   571→      amount: 17280,
+   572→      currency: 'KES',
+   573→      formatted: 'KSh 17,280 / 6 mos (KSh 2,880/mo)',
+   574→      billingPeriod: 'half-year',
+   575→      badge: 'Save 10%',
+   576→      description: 'Dedicated Docker container cluster (Billed every 6 months with 10% discount).',
+   577→    },
+   578→    'host-cloud-annual': {
+   579→      productId: 'host-cloud-annual',
+   580→      category: 'hosting',
+   581→      name: 'Managed Cloud (Annual / 12 Months)',
+   582→      amount: 30000,
+   583→      currency: 'KES',
+   584→      formatted: 'KSh 30,000/yr (KSh 2,500/mo)',
+   585→      billingPeriod: 'year',
+   586→      popular: true,
+   587→      badge: 'Save 22%',
+   588→      description: 'Dedicated Docker container cluster (Billed annually with 22% discount / ~2.6 months free).',
+   589→    },
+   590→
+   591→    // Add-ons
+   592→    'addon-blog-news': {
+   593→      productId: 'addon-blog-news',
+   594→      category: 'addon',
+   595→      name: 'Blog / News Engine',
+   596→      amount: 7500,
+   597→      currency: 'KES',
+   598→      formatted: 'KSh 7,500',
+   599→      billingPeriod: 'one-time',
+   600→    },
+   601→    'addon-advanced-form': {
+   602→      productId: 'addon-advanced-form',
+   603→      category: 'addon',
+   604→      name: 'Advanced Form / Survey',
+   605→      amount: 5000,
+   606→      currency: 'KES',
+   607→      formatted: 'KSh 5,000',
+   608→      billingPeriod: 'one-time',
+   609→    },
+   610→    'addon-booking': {
+   611→      productId: 'addon-booking',
+   612→      category: 'addon',
+   613→      name: 'Online Booking System',
+   614→      amount: 15000,
+   615→      currency: 'KES',
+   616→      formatted: 'KSh 15,000',
+   617→      billingPeriod: 'one-time',
+   618→    },
+   619→    'addon-payment-gateway': {
+   620→      productId: 'addon-payment-gateway',
+   621→      category: 'addon',
+   622→      name: 'Card Payment Gateway',
+   623→      amount: 10000,
+   624→      currency: 'KES',
+   625→      formatted: 'KSh 10,000',
+   626→      billingPeriod: 'one-time',
+   627→    },
+   628→    'addon-mpesa': {
+   629→      productId: 'addon-mpesa',
+   630→      category: 'addon',
+   631→      name: 'M-Pesa STK Push Integration',
+   632→      amount: 10000,
+   633→      currency: 'KES',
+   634→      formatted: 'KSh 10,000',
+   635→      billingPeriod: 'one-time',
+   636→    },
+   637→    'addon-newsletter': {
+   638→      productId: 'addon-newsletter',
+   639→      category: 'addon',
+   640→      name: 'Newsletter Integration',
+   641→      amount: 5000,
+   642→      currency: 'KES',
+   643→      formatted: 'KSh 5,000',
+   644→      billingPeriod: 'one-time',
+   645→    },
+   646→    'addon-seo-advanced': {
+   647→      productId: 'addon-seo-advanced',
+   648→      category: 'addon',
+   649→      name: 'Advanced SEO Foundation',
+   650→      amount: 15000,
+   651→      currency: 'KES',
+   652→      formatted: 'KSh 15,000',
+   653→      billingPeriod: 'one-time',
+   654→    },
+   655→    'addon-copywriting': {
+   656→      productId: 'addon-copywriting',
+   657→      category: 'addon',
+   658→      name: 'Professional Copywriting',
+   659→      amount: 10000,
+   660→      currency: 'KES',
+   661→      formatted: 'KSh 10,000',
+   662→      billingPeriod: 'one-time',
+   663→    },
+   664→    'addon-migration': {
+   665→      productId: 'addon-migration',
+   666→      category: 'addon',
+   667→      name: 'Website Migration',
+   668→      amount: 5000,
+   669→      currency: 'KES',
+   670→      formatted: 'KSh 5,000',
+   671→      billingPeriod: 'one-time',
+   672→    },
+   673→    'addon-extra-revision': {
+   674→      productId: 'addon-extra-revision',
+   675→      category: 'addon',
+   676→      name: 'Additional Revision Round',
+   677→      amount: 3000,
+   678→      currency: 'KES',
+   679→      formatted: 'KSh 3,000',
+   680→      billingPeriod: 'one-time',
+   681→    },
+   682→    'addon-custom-api': {
+   683→      productId: 'addon-custom-api',
+   684→      category: 'addon',
+   685→      name: 'Custom API Integration',
+   686→      amount: 15000,
+   687→      currency: 'KES',
+   688→      formatted: 'KSh 15,000',
+   689→      billingPeriod: 'one-time',
+   690→    },
+   691→    'addon-multilingual': {
+   692→      productId: 'addon-multilingual',
+   693→      category: 'addon',
+   694→      name: 'Multilingual Support (i18n)',
+   695→      amount: 15000,
+   696→      currency: 'KES',
+   697→      formatted: 'KSh 15,000',
+   698→      billingPeriod: 'one-time',
+   699→    },
+   700→    'addon-document-hub': {
+   701→      productId: 'addon-document-hub',
+   702→      category: 'addon',
+   703→      name: 'Document Download Hub',
+   704→      amount: 6000,
+   705→      currency: 'KES',
+   706→      formatted: 'KSh 6,000',
+   707→      billingPeriod: 'one-time',
+   708→    },
+   709→    'addon-admin-dashboard': {
+   710→      productId: 'addon-admin-dashboard',
+   711→      category: 'addon',
+   712→      name: 'Bespoke Client Admin & Media Upload Hub',
+   713→      amount: 25000,
+   714→      currency: 'KES',
+   715→      formatted: 'KSh 25,000',
+   716→      billingPeriod: 'one-time',
+   717→      badge: 'Client Autonomy',
+   718→      deliverables: [
+   719→        'Custom-branded admin portal (/admin or subdomain)',
+   720→        'Homepage banner & hero CTA editor',
+   721→        'Media & project gallery drag-and-drop uploader',
+   722→        'PDF brochures, menus & downloads hub',
+   723→        'Announcement bar & emergency notice toggle',
+   724→        'Recorded video walkthrough & admin guide',
+   725→      ],
+   726→      description: 'Custom-branded client admin portal to upload project photos, swap hero banners, publish PDF brochures, and toggle announcement notices with zero code.',
+   727→    },
+   728→    'addon-branded-sms': {
+   729→      productId: 'addon-branded-sms',
+   730→      category: 'addon',
+   731→      name: 'Branded SMS & Custom Sender ID Integration',
+   732→      amount: 18500,
+   733→      currency: 'KES',
+   734→      formatted: 'KSh 18,500',
+   735→      billingPeriod: 'one-time',
+   736→      timeline: '3–5 working days (includes telco clearance)',
+   737→      badge: 'Telco Verified',
+   738→      deliverables: [
+   739→        'Official Safaricom & Airtel alphanumeric Sender ID registration (up to 11 chars)',
+   740→        'CAK compliance, Letter of Authorization (LoA) & documentation clearance',
+   741→        'Direct Africa’s Talking / Telco SMS gateway API & webhook hookup',
+   742→        'Automated triggers: M-Pesa payment receipts, booking reminders & order alerts',
+   743→        '500 starter branded transactional SMS units included',
+   744→      ],
+   745→      description: 'Official Safaricom & Airtel alphanumeric Sender ID registration (up to 11 chars) with automated transactional SMS event triggers and 500 starter SMS credits.',
+   746→    },
+   747→
+   748→    // Units / Rates
+   749→    'rate-extra-page': {
+   750→      productId: 'rate-extra-page',
+   751→      category: 'rate',
+   752→      name: 'Additional Page Build',
+   753→      amount: 2000,
+   754→      currency: 'KES',
+   755→      formatted: 'KSh 2,000 / page',
+   756→      billingPeriod: 'one-time',
+   757→    },
+   758→    'rate-extra-landing-page': {
+   759→      productId: 'rate-extra-landing-page',
+   760→      category: 'rate',
+   761→      name: 'Standalone Landing Page / Funnel',
+   762→      amount: 15000,
+   763→      currency: 'KES',
+   764→      formatted: 'KSh 15,000',
+   765→      billingPeriod: 'one-time',
+   766→    },
+   767→  },
+   768→};
+   769→
+   770→// ─────────────────────────────────────────────────────────────────────────────
+   771→// 🌍 INTERNATIONAL PRICE BOOK (GLOBAL-2026-v1)
+   772→// ─────────────────────────────────────────────────────────────────────────────
+   773→export const PRICE_BOOK_GLOBAL_2026_V1: PriceBook = {
+   774→  id: 'GLOBAL-2026-v1',
+   775→  marketCode: 'GLOBAL',
+   776→  marketName: 'International',
+   777→  version: '2026-v1',
+   778→  currency: 'USD',
+   779→  currencySymbol: '$',
+   780→  effectiveFrom: '2026-01-01',
+   781→  effectiveUntil: '2026-12-31',
+   782→  status: 'active',
+   783→  paymentRails: ['International Visa / Mastercard / Amex (Paystack)'],
+   784→  items: {
+   785→    // Websites (Aggressive Market-Penetration Tier)
+   786→    'website-existing': {
+   787→      productId: 'website-existing',
+   788→      category: 'website',
+   789→      name: 'Existing Website (Bring Your Own Site)',
+   790→      amount: 0,
+   791→      currency: 'USD',
+   792→      formatted: '$0 (Included Onboarding)',
+   793→      billingPeriod: 'one-time',
+   794→      pages: 'Existing site / app',
+   795→      timeline: '1–3 working days onboarding',
+   796→      supportWarranty: 'Compatibility & DNS check',
+   797→      badge: 'Already Have a Site',
+   798→      description: 'Connect your already-built website or web app to our domain, managed hosting, care plans, or feature add-ons.',
+   799→    },
+   800→    'website-launch': {
+   801→      productId: 'website-launch',
+   802→      category: 'website',
+   803→      name: 'Launch Website',
+   804→      amount: 450,
+   805→      currency: 'USD',
+   806→      formatted: '$450',
+   807→      billingPeriod: 'one-time',
+   808→      pages: 'Up to 5 pages',
+   809→      timeline: '5–10 working days',
+   810→      supportWarranty: '14-day warranty',
+   811→      badge: 'Starter',
+   812→      description: 'Sleek global digital storefront with mobile optimization, lead funnel, and technical SEO.',
+   813→    },
+   814→    'website-business': {
+   815→      productId: 'website-business',
+   816→      category: 'website',
+   817→      name: 'Business Website',
+   818→      amount: 950,
+   819→      currency: 'USD',
+   820→      formatted: '$950',
+   821→      billingPeriod: 'one-time',
+   822→      pages: 'Up to 10 pages',
+   823→      timeline: '10–18 working days',
+   824→      supportWarranty: '30-day warranty',
+   825→      badge: 'Most Popular',
+   826→      popular: true,
+   827→      description: 'Engineered corporate site with headless CMS, telemetry, multi-region CDN, and verified Lighthouse 95+.',
+   828→    },
+   829→    'website-professional': {
+   830→      productId: 'website-professional',
+   831→      category: 'website',
+   832→      name: 'Professional Website',
+   833→      amount: 1750,
+   834→      currency: 'USD',
+   835→      formatted: '$1,750',
+   836→      billingPeriod: 'one-time',
+   837→      pages: 'Up to 15 pages',
+   838→      timeline: '15–25 working days',
+   839→      supportWarranty: '60-day warranty',
+   840→      badge: 'Advanced UX',
+   841→      description: 'High-converting international portal with interactive tools, custom calculators, and CRM pipeline sync.',
+   842→    },
+   843→    'website-enterprise': {
+   844→      productId: 'website-enterprise',
+   845→      category: 'website',
+   846→      name: 'Enterprise Architecture',
+   847→      amount: 3600,
+   848→      currency: 'USD',
+   849→      formatted: 'From $3,600',
+   850→      billingPeriod: 'starting',
+   851→      pages: 'Bespoke scope',
+   852→      timeline: '4–8 weeks',
+   853→      supportWarranty: '90-day warranty',
+   854→      badge: 'Tailored',
+   855→      description: 'Multi-regional corporate web ecosystem with custom backend architecture and enterprise SLA.',
+   856→    },
+   857→
+   858→    // E-Commerce
+   859→    'ecommerce-starter': {
+   860→      productId: 'ecommerce-starter',
+   861→      category: 'ecommerce',
+   862→      name: 'E-Commerce Starter',
+   863→      amount: 890,
+   864→      currency: 'USD',
+   865→      formatted: '$890',
+   866→      billingPeriod: 'one-time',
+   867→      timeline: '10–18 working days',
+   868→      supportWarranty: '30-day warranty',
+   869→      description: 'International store setup with up to 30 products, Stripe checkout & automated notifications.',
+   870→    },
+   871→    'ecommerce-business': {
+   872→      productId: 'ecommerce-business',
+   873→      category: 'ecommerce',
+   874→      name: 'E-Commerce Business',
+   875→      amount: 1650,
+   876→      currency: 'USD',
+   877→      formatted: '$1,650',
+   878→      billingPeriod: 'one-time',
+   879→      popular: true,
+   880→      timeline: '3–5 weeks',
+   881→      supportWarranty: '60-day warranty',
+   882→      description: 'Global commerce engine with multi-currency checkout, dynamic tax rules, courier API, and customer portal.',
+   883→    },
+   884→    'ecommerce-enterprise': {
+   885→      productId: 'ecommerce-enterprise',
+   886→      category: 'ecommerce',
+   887→      name: 'E-Commerce Enterprise',
+   888→      amount: 3600,
+   889→      currency: 'USD',
+   890→      formatted: 'From $3,600',
+   891→      billingPeriod: 'starting',
+   892→      timeline: '6–10 weeks',
+   893→      supportWarranty: '90-day warranty',
+   894→      description: 'High-scale headless Shopify / Medusa / Next.js architecture with international localization.',
+   895→    },
+   896→
+   897→    // Custom Systems
+   898→    'service-admin-hub-starter': {
+   899→      productId: 'service-admin-hub-starter',
+   900→      category: 'custom',
+   901→      name: 'Standalone Admin Media Hub (Retrofit)',
+   902→      amount: 490,
+   903→      currency: 'USD',
+   904→      formatted: 'From $490',
+   905→      billingPeriod: 'starting',
+   906→      badge: 'Retrofit Hub',
+   907→      deliverables: [
+   908→        'Dedicated Next.js admin portal on client subdomain',
+   909→        'Direct Cloudflare R2 / AWS S3 media asset engine',
+   910→        'Drag-and-drop banner, photo & document uploads',
+   911→        'Automatic WebP conversion & CDN asset delivery',
+   912→        'Live website webhook / cache sync',
+   913→        '1-on-1 staff handover & video walkthrough',
+   914→      ],
+   915→      description: 'Standalone administrative control panel engineered to connect to your existing website. Drag-and-drop media vault, banner controls, and secure cloud storage.',
+   916→    },
+   917→    'service-admin-hub-corporate': {
+   918→      productId: 'service-admin-hub-corporate',
+   919→      category: 'custom',
+   920→      name: 'Corporate Operations Desk & Multi-User Admin',
+   921→      amount: 890,
+   922→      currency: 'USD',
+   923→      formatted: 'From $890',
+   924→      billingPeriod: 'starting',
+   925→      badge: 'Multi-User RBAC',
+   926→      deliverables: [
+   927→        'Everything in Starter Hub, plus:',
+   928→        'Role-based access control (Admin, Editor, Contributor)',
+   929→        'Dynamic content collections (Team, Testimonials, Projects)',
+   930→        'Desktop & mobile live visual split-screen preview',
+   931→        'Audit log with revision rollback history',
+   932→        'Automated daily backup of uploaded assets',
+   933→      ],
+   934→      description: 'Multi-user role-based admin workstation with content collections, live preview, audit logs, webhook deployment, and dedicated R2 asset engine.',
+   935→    },
+   936→    'custom-tier-1': {
+   937→      productId: 'custom-tier-1',
+   938→      category: 'custom',
+   939→      name: 'Client Portals & API Gateways',
+   940→      amount: 2200,
+   941→      currency: 'USD',
+   942→      formatted: 'From $2,200',
+   943→      billingPeriod: 'starting',
+   944→      description: 'Secure customer self-service dashboard, booking engines, or external API integration.',
+   945→    },
+   946→    'custom-tier-2': {
+   947→      productId: 'custom-tier-2',
+   948→      category: 'custom',
+   949→      name: 'SaaS MVP & Internal Tools',
+   950→      amount: 3900,
+   951→      currency: 'USD',
+   952→      formatted: 'From $3,900',
+   953→      billingPeriod: 'starting',
+   954→      description: 'Custom multi-tenant SaaS application, subscription billing, RBAC security, and operational workflows.',
+   955→    },
+   956→    'custom-tier-3': {
+   957→      productId: 'custom-tier-3',
+   958→      category: 'custom',
+   959→      name: 'Enterprise Core Platforms',
+   960→      amount: 8500,
+   961→      currency: 'USD',
+   962→      formatted: 'From $8,500',
+   963→      billingPeriod: 'starting',
+   964→      description: 'Cloud microservices, distributed data pipelines, enterprise security compliance, and dedicated engineering sprints.',
+   965→    },
+   966→
+   967→    // Care Plans
+   968→    'care-essential': {
+   969→      productId: 'care-essential',
+   970→      category: 'care',
+   971→      name: 'Care Essential',
+   972→      amount: 75,
+   973→      currency: 'USD',
+   974→      formatted: '$75/mo',
+   975→      billingPeriod: 'month',
+   976→      description: 'Cloud backups, automated security patch management, uptime telemetry, and 1 hour developer support.',
+   977→      billingOptions: generateBillingCycles(75, 'USD', { annualDiscountPct: 20 }),
+   978→    },
+   979→    'care-business': {
+   980→      productId: 'care-business',
+   981→      category: 'care',
+   982→      name: 'Care Business',
+   983→      amount: 150,
+   984→      currency: 'USD',
+   985→      formatted: '$150/mo',
+   986→      billingPeriod: 'month',
+   987→      popular: true,
+   988→      description: 'Daily backups, Core Web Vitals maintenance, SEO health audits, and 2 hours priority development.',
+   989→      billingOptions: generateBillingCycles(150, 'USD', { annualDiscountPct: 20 }),
+   990→    },
+   991→    'care-professional': {
+   992→      productId: 'care-professional',
+   993→      category: 'care',
+   994→      name: 'Care Professional',
+   995→      amount: 300,
+   996→      currency: 'USD',
+   997→      formatted: '$300/mo',
+   998→      billingPeriod: 'month',
+   999→      description: 'Active continuous engineering, 5 hours included development, quarterly architectural roadmap, and emergency SLA.',
+  1000→      billingOptions: generateBillingCycles(300, 'USD', { annualDiscountPct: 20 }),
+  1001→    },
+  1002→    'care-enterprise': {
+  1003→      productId: 'care-enterprise',
+  1004→      category: 'care',
+  1005→      name: 'Care Enterprise',
+  1006→      amount: 400,
+  1007→      currency: 'USD',
+  1008→      formatted: '$400/mo',
+  1009→      billingPeriod: 'month',
+  1010→      description: 'Dedicated engineering pod, 24/7 SLA, and full-lifecycle cloud management.',
+  1011→      billingOptions: generateBillingCycles(400, 'USD', { annualDiscountPct: 20 }),
+  1012→    },
+  1013→
+  1014→    // Domains
+  1015→    'domain-existing': {
+  1016→      productId: 'domain-existing',
+  1017→      category: 'domain',
+  1018→      name: 'Connect Existing Domain (DNS & SSL Setup)',
+  1019→      amount: 0,
+  1020→      currency: 'USD',
+  1021→      formatted: '$0 (Included)',
+  1022→      billingPeriod: 'one-time',
+  1023→      badge: 'Bring Your Own Domain',
+  1024→      description: 'Point your existing domain name to our managed DNS & automated SSL infrastructure at zero extra charge.',
+  1025→    },
+  1026→    'domain-co-ke': {
+  1027→      productId: 'domain-co-ke',
+  1028→      category: 'domain',
+  1029→      name: '.co.ke / .or.ke / .me.ke Domain Registration',
+  1030→      amount: 15,
+  1031→      currency: 'USD',
+  1032→      formatted: '$15/yr',
+  1033→      billingPeriod: 'year',
+  1034→      badge: 'East Africa TLD',
+  1035→      description: 'Annual regional domain registration with managed DNS, WHOIS protection, and auto-renewing SSL.',
+  1036→    },
+  1037→    'domain-com': {
+  1038→      productId: 'domain-com',
+  1039→      category: 'domain',
+  1040→      name: '.com / .net Global Domain Registration',
+  1041→      amount: 20,
+  1042→      currency: 'USD',
+  1043→      formatted: '$20/yr',
+  1044→      billingPeriod: 'year',
+  1045→      popular: true,
+  1046→      badge: 'Global Standard',
+  1047→      description: 'International .com or .net commercial domain registration with DNS management and privacy protection.',
+  1048→    },
+  1049→    'domain-org': {
+  1050→      productId: 'domain-org',
+  1051→      category: 'domain',
+  1052→      name: '.org / .africa / .io Domain Registration',
+  1053→      amount: 28,
+  1054→      currency: 'USD',
+  1055→      formatted: '$28/yr',
+  1056→      billingPeriod: 'year',
+  1057→      badge: 'Org & Tech TLD',
+  1058→      description: 'Specialized domain registration for NGOs, institutions, pan-African brands, and technology startups.',
+  1059→    },
+  1060→
+  1061→    // Hosting Plans
+  1062→    'host-essential': {
+  1063→      productId: 'host-essential',
+  1064→      category: 'hosting',
+  1065→      name: 'Essential Hosting',
+  1066→      amount: 49,
+  1067→      currency: 'USD',
+  1068→      formatted: '$49/yr',
+  1069→      billingPeriod: 'year',
+  1070→      description: 'High-speed cloud container, automated SSL, weekly backups.',
+  1071→      billingOptions: generateBillingCycles(5.5, 'USD', { canonicalAnnualAmount: 49, annualDiscountPct: 25 }),
+  1072→    },
+  1073→    'host-business': {
+  1074→      productId: 'host-business',
+  1075→      category: 'hosting',
+  1076→      name: 'Business Hosting',
+  1077→      amount: 99,
+  1078→      currency: 'USD',
+  1079→      formatted: '$99/yr',
+  1080→      billingPeriod: 'year',
+  1081→      popular: true,
+  1082→      description: 'Global Edge CDN, automated daily snapshots, staging slot, and WAF protection.',
+  1083→      billingOptions: generateBillingCycles(11, 'USD', { canonicalAnnualAmount: 99, annualDiscountPct: 25 }),
+  1084→    },
+  1085→    'host-pro': {
+  1086→      productId: 'host-pro',
+  1087→      category: 'hosting',
+  1088→      name: 'Host Professional',
+  1089→      amount: 189,
+  1090→      currency: 'USD',
+  1091→      formatted: '$189/yr',
+  1092→      billingPeriod: 'year',
+  1093→      description: 'Dedicated isolated compute, Redis acceleration, real-time APM telemetry, and 99.95% uptime SLA.',
+  1094→      billingOptions: generateBillingCycles(21, 'USD', { canonicalAnnualAmount: 189, annualDiscountPct: 25 }),
+  1095→    },
+  1096→    'host-professional': {
+  1097→      productId: 'host-professional',
+  1098→      category: 'hosting',
+  1099→      name: 'Host Professional',
+  1100→      amount: 189,
+  1101→      currency: 'USD',
+  1102→      formatted: '$189/yr',
+  1103→      billingPeriod: 'year',
+  1104→      description: 'Dedicated isolated compute, Redis acceleration, real-time APM telemetry, and 99.95% uptime SLA.',
+  1105→      billingOptions: generateBillingCycles(21, 'USD', { canonicalAnnualAmount: 189, annualDiscountPct: 25 }),
+  1106→    },
+  1107→    'host-cloud': {
+  1108→      productId: 'host-cloud',
+  1109→      category: 'hosting',
+  1110→      name: 'Managed Cloud Cluster',
+  1111→      amount: 300,
+  1112→      currency: 'USD',
+  1113→      formatted: 'From $32/mo ($300/yr)',
+  1114→      billingPeriod: 'year',
+  1115→      popular: true,
+  1116→      badge: 'Multi-Cycle',
+  1117→      description: 'Isolated Docker container orchestration, dedicated PostgreSQL database, Redis cluster. Available on Monthly, 3-Month, 6-Month, or Annual billing with progressive commitment discounts.',
+  1118→      billingOptions: generateBillingCycles(32, 'USD', { canonicalAnnualAmount: 300, annualDiscountPct: 22 }),
+  1119→    },
+  1120→    'host-cloud-monthly': {
+  1121→      productId: 'host-cloud-monthly',
+  1122→      category: 'hosting',
+  1123→      name: 'Managed Cloud (Monthly)',
+  1124→      amount: 32,
+  1125→      currency: 'USD',
+  1126→      formatted: '$32/mo',
+  1127→      billingPeriod: 'month',
+  1128→      description: 'Dedicated Docker container cluster with PostgreSQL 16 & Redis (Monthly rolling term).',
+  1129→    },
+  1130→    'host-cloud-quarterly': {
+  1131→      productId: 'host-cloud-quarterly',
+  1132→      category: 'hosting',
+  1133→      name: 'Managed Cloud (3 Months / Quarterly)',
+  1134→      amount: 91,
+  1135→      currency: 'USD',
+  1136→      formatted: '$91 / 3 mos ($30.33/mo)',
+  1137→      billingPeriod: 'quarter',
+  1138→      badge: 'Save 5%',
+  1139→      description: 'Dedicated Docker container cluster (Billed every 3 months with 5% discount).',
+  1140→    },
+  1141→    'host-cloud-semiannual': {
+  1142→      productId: 'host-cloud-semiannual',
+  1143→      category: 'hosting',
+  1144→      name: 'Managed Cloud (6 Months / Semi-Annual)',
+  1145→      amount: 172,
+  1146→      currency: 'USD',
+  1147→      formatted: '$172 / 6 mos ($28.67/mo)',
+  1148→      billingPeriod: 'half-year',
+  1149→      badge: 'Save 10%',
+  1150→      description: 'Dedicated Docker container cluster (Billed every 6 months with 10% discount).',
+  1151→    },
+  1152→    'host-cloud-annual': {
+  1153→      productId: 'host-cloud-annual',
+  1154→      category: 'hosting',
+  1155→      name: 'Managed Cloud (Annual / 12 Months)',
+  1156→      amount: 290,
+  1157→      currency: 'USD',
+  1158→      formatted: '$290/yr ($24.16/mo)',
+  1159→      billingPeriod: 'year',
+  1160→      popular: true,
+  1161→      badge: 'Save 25%',
+  1162→      description: 'Dedicated Docker container cluster (Billed annually with 25% discount / ~3 months free).',
+  1163→    },
+  1164→
+  1165→    // Add-ons
+  1166→    'addon-blog-news': {
+  1167→      productId: 'addon-blog-news',
+  1168→      category: 'addon',
+  1169→      name: 'Blog / News Engine',
+  1170→      amount: 120,
+  1171→      currency: 'USD',
+  1172→      formatted: '$120',
+  1173→      billingPeriod: 'one-time',
+  1174→    },
+  1175→    'addon-advanced-form': {
+  1176→      productId: 'addon-advanced-form',
+  1177→      category: 'addon',
+  1178→      name: 'Advanced Form / Survey',
+  1179→      amount: 80,
+  1180→      currency: 'USD',
+  1181→      formatted: '$80',
+  1182→      billingPeriod: 'one-time',
+  1183→    },
+  1184→    'addon-booking': {
+  1185→      productId: 'addon-booking',
+  1186→      category: 'addon',
+  1187→      name: 'Online Booking System',
+  1188→      amount: 220,
+  1189→      currency: 'USD',
+  1190→      formatted: '$220',
+  1191→      billingPeriod: 'one-time',
+  1192→    },
+  1193→    'addon-payment-gateway': {
+  1194→      productId: 'addon-payment-gateway',
+  1195→      category: 'addon',
+  1196→      name: 'Card Payment Gateway',
+  1197→      amount: 150,
+  1198→      currency: 'USD',
+  1199→      formatted: '$150',
+  1200→      billingPeriod: 'one-time',
+  1201→    },
+  1202→    'addon-mpesa': {
+  1203→      productId: 'addon-mpesa',
+  1204→      category: 'addon',
+  1205→      name: 'M-Pesa STK Push Integration',
+  1206→      amount: 150,
+  1207→      currency: 'USD',
+  1208→      formatted: '$150',
+  1209→      billingPeriod: 'one-time',
+  1210→    },
+  1211→    'addon-newsletter': {
+  1212→      productId: 'addon-newsletter',
+  1213→      category: 'addon',
+  1214→      name: 'Newsletter Integration',
+  1215→      amount: 80,
+  1216→      currency: 'USD',
+  1217→      formatted: '$80',
+  1218→      billingPeriod: 'one-time',
+  1219→    },
+  1220→    'addon-seo-advanced': {
+  1221→      productId: 'addon-seo-advanced',
+  1222→      category: 'addon',
+  1223→      name: 'Advanced SEO Foundation',
+  1224→      amount: 220,
+  1225→      currency: 'USD',
+  1226→      formatted: '$220',
+  1227→      billingPeriod: 'one-time',
+  1228→    },
+  1229→    'addon-copywriting': {
+  1230→      productId: 'addon-copywriting',
+  1231→      category: 'addon',
+  1232→      name: 'Professional Copywriting',
+  1233→      amount: 180,
+  1234→      currency: 'USD',
+  1235→      formatted: '$180',
+  1236→      billingPeriod: 'one-time',
+  1237→    },
+  1238→    'addon-migration': {
+  1239→      productId: 'addon-migration',
+  1240→      category: 'addon',
+  1241→      name: 'Website Migration',
+  1242→      amount: 80,
+  1243→      currency: 'USD',
+  1244→      formatted: '$80',
+  1245→      billingPeriod: 'one-time',
+  1246→    },
+  1247→    'addon-extra-revision': {
+  1248→      productId: 'addon-extra-revision',
+  1249→      category: 'addon',
+  1250→      name: 'Additional Revision Round',
+  1251→      amount: 50,
+  1252→      currency: 'USD',
+  1253→      formatted: '$50',
+  1254→      billingPeriod: 'one-time',
+  1255→    },
+  1256→    'addon-custom-api': {
+  1257→      productId: 'addon-custom-api',
+  1258→      category: 'addon',
+  1259→      name: 'Custom API Integration',
+  1260→      amount: 240,
+  1261→      currency: 'USD',
+  1262→      formatted: '$240',
+  1263→      billingPeriod: 'one-time',
+  1264→    },
+  1265→    'addon-multilingual': {
+  1266→      productId: 'addon-multilingual',
+  1267→      category: 'addon',
+  1268→      name: 'Multilingual Support (i18n)',
+  1269→      amount: 240,
+  1270→      currency: 'USD',
+  1271→      formatted: '$240',
+  1272→      billingPeriod: 'one-time',
+  1273→    },
+  1274→    'addon-document-hub': {
+  1275→      productId: 'addon-document-hub',
+  1276→      category: 'addon',
+  1277→      name: 'Document Download Hub',
+  1278→      amount: 120,
+  1279→      currency: 'USD',
+  1280→      formatted: '$120',
+  1281→      billingPeriod: 'one-time',
+  1282→    },
+  1283→    'addon-admin-dashboard': {
+  1284→      productId: 'addon-admin-dashboard',
+  1285→      category: 'addon',
+  1286→      name: 'Bespoke Client Admin & Media Upload Hub',
+  1287→      amount: 299,
+  1288→      currency: 'USD',
+  1289→      formatted: '$299',
+  1290→      billingPeriod: 'one-time',
+  1291→      badge: 'Client Autonomy',
+  1292→      deliverables: [
+  1293→        'Custom-branded admin portal (/admin or subdomain)',
+  1294→        'Homepage banner & hero CTA editor',
+  1295→        'Media & project gallery drag-and-drop uploader',
+  1296→        'PDF brochures, menus & downloads hub',
+  1297→        'Announcement bar & emergency notice toggle',
+  1298→        'Recorded video walkthrough & admin guide',
+  1299→      ],
+  1300→      description: 'Custom-branded client admin portal to upload project photos, swap hero banners, publish PDF brochures, and toggle announcement notices with zero code.',
+  1301→    },
+  1302→    'addon-branded-sms': {
+  1303→      productId: 'addon-branded-sms',
+  1304→      category: 'addon',
+  1305→      name: 'Branded SMS & Custom Sender ID Integration',
+  1306→      amount: 220,
+  1307→      currency: 'USD',
+  1308→      formatted: '$220',
+  1309→      billingPeriod: 'one-time',
+  1310→      timeline: '3–5 working days',
+  1311→      badge: 'Telco Verified',
+  1312→      deliverables: [
+  1313→        'Alphanumeric Sender ID registration & regulatory bundle clearance (Twilio/aggregators)',
+  1314→        'Direct transactional SMS API gateway & webhook trigger integration',
+  1315→        'Automated notifications: Card/Stripe receipts, appointment reminders & order updates',
+  1316→        '500 starter branded transactional SMS units included',
+  1317→      ],
+  1318→      description: 'Alphanumeric Sender ID registration and gateway integration with automated transactional SMS event triggers and 500 starter SMS credits.',
+  1319→    },
+  1320→
+  1321→    // Units / Rates
+  1322→    'rate-extra-page': {
+  1323→      productId: 'rate-extra-page',
+  1324→      category: 'rate',
+  1325→      name: 'Additional Page Build',
+  1326→      amount: 40,
+  1327→      currency: 'USD',
+  1328→      formatted: '$40 / page',
+  1329→      billingPeriod: 'one-time',
+  1330→    },
+  1331→    'rate-extra-landing-page': {
+  1332→      productId: 'rate-extra-landing-page',
+  1333→      category: 'rate',
+  1334→      name: 'Standalone Landing Page / Funnel',
+  1335→      amount: 149,
+  1336→      currency: 'USD',
+  1337→      formatted: '$149',
+  1338→      billingPeriod: 'one-time',
+  1339→    },
+  1340→  },
+  1341→};
+  1342→
+  1343→const HOSTING_CYCLE_SUFFIX: Record<CommitmentCycle, string> = {
+  1344→  monthly: 'monthly',
+  1345→  quarterly: 'quarterly',
+  1346→  'semi-annually': 'semiannual',
+  1347→  annually: 'annual',
+  1348→  biennially: 'biennial',
+  1349→  triennially: 'triennial',
+  1350→};
+  1351→
+  1352→/**
+  1353→ * Resolves the cycle-specific product ID for a managed hosting selection so
+  1354→ * cart display amounts and server-side checkout pricing match across all 6 cycles.
+  1355→ */
+  1356→export function resolveHostingCycleProductId(
+  1357→  baseSlug: string,
+  1358→  cycle: CommitmentCycle,
+  1359→): string {
+  1360→  const clean = (baseSlug || '').trim().toLowerCase();
+  1361→  if (cycle === 'annually') return clean;
+  1362→  const suffix = HOSTING_CYCLE_SUFFIX[cycle];
+  1363→  return suffix ? `${clean}-${suffix}` : clean;
+  1364→}
+  1365→
+  1366→// Populate missing multi-cycle hosting SKUs in both price books from each tier's billingOptions
+  1367→for (const book of [PRICE_BOOK_KE_2026_V1, PRICE_BOOK_GLOBAL_2026_V1]) {
+  1368→  for (const baseKey of ['host-essential', 'host-business', 'host-pro', 'host-professional', 'host-cloud']) {
+  1369→    const baseItem = book.items[baseKey];
+  1370→    if (!baseItem?.billingOptions) continue;
+  1371→    for (const opt of baseItem.billingOptions) {
+  1372→      const cycleProductId = `${baseKey}-${HOSTING_CYCLE_SUFFIX[opt.cycle]}`;
+  1373→      if (!book.items[cycleProductId]) {
+  1374→        book.items[cycleProductId] = {
+  1375→          productId: cycleProductId,
+  1376→          category: 'hosting',
+  1377→          name: `${baseItem.name} (${opt.label})`,
+  1378→          amount: opt.amount,
+  1379→          currency: baseItem.currency,
+  1380→          formatted: opt.formatted,
+  1381→          billingPeriod:
+  1382→            opt.cycle === 'monthly'
+  1383→              ? 'month'
+  1384→              : opt.cycle === 'quarterly'
+  1385→                ? 'quarter'
+  1386→                : opt.cycle === 'semi-annually'
+  1387→                  ? 'half-year'
+  1388→                  : 'year',
+  1389→          description: baseItem.description,
+  1390→        };
+  1391→      }
+  1392→    }
+  1393→  }
+  1394→}
+  1395→
+  1396→/**
+  1397→ * Canonical product ID alias map so short/unprefixed rate-card IDs (e.g. "extra-page",
+  1398→ * "blog-news", "mpesa-integration"), naive "addon-*" prefixes, and B2B "pkg-*" IDs
+  1399→ * always normalize to the authoritative price-book product ID.
+  1400→ */
+  1401→export const CATALOG_PRODUCT_ALIASES: Record<string, string> = {
+  1402→  // Websites & E-Commerce
+  1403→  existing: 'website-existing',
+  1404→  'existing-website': 'website-existing',
+  1405→  byow: 'website-existing',
+  1406→  'pkg-launch': 'website-launch',
+  1407→  'website-starter': 'website-launch',
+  1408→  'pkg-business': 'website-business',
+  1409→  'website-pro': 'website-professional',
+  1410→  'pkg-professional': 'website-professional',
+  1411→  'website-corporate': 'website-enterprise',
+  1412→  'pkg-custom-app': 'website-enterprise',
+  1413→  'ecom-starter': 'ecommerce-starter',
+  1414→  'pkg-ecommerce': 'ecommerce-starter',
+  1415→  'ecom-business': 'ecommerce-business',
+  1416→  'pkg-ecommerce-business': 'ecommerce-business',
+  1417→  'ecom-pro': 'ecommerce-enterprise',
+  1418→  'ecommerce-pro': 'ecommerce-enterprise',
+  1419→  'pkg-ecommerce-enterprise': 'ecommerce-enterprise',
+  1420→  'service-admin-hub-pro': 'service-admin-hub-corporate',
+  1421→
+  1422→  // Add-ons & Rates (short ADD_ON_RATE_CARD IDs + StoreView naive addon-* prefixes)
+  1423→  'extra-page': 'rate-extra-page',
+  1424→  'addon-extra-page': 'rate-extra-page',
+  1425→  'extra-landing-page': 'rate-extra-landing-page',
+  1426→  'addon-landing-page': 'rate-extra-landing-page',
+  1427→  'admin-dashboard': 'addon-admin-dashboard',
+  1428→  'blog-news': 'addon-blog-news',
+  1429→  'blog-setup': 'addon-blog-news',
+  1430→  'addon-blog-setup': 'addon-blog-news',
+  1431→  'advanced-form': 'addon-advanced-form',
+  1432→  'booking-system': 'addon-booking',
+  1433→  'addon-booking-system': 'addon-booking',
+  1434→  'payment-gateway': 'addon-payment-gateway',
+  1435→  'addon-card-gateway': 'addon-payment-gateway',
+  1436→  'addon-multi-currency': 'addon-payment-gateway',
+  1437→  'mpesa-integration': 'addon-mpesa',
+  1438→  'addon-mpesa-integration': 'addon-mpesa',
+  1439→  newsletter: 'addon-newsletter',
+  1440→  'advanced-seo': 'addon-seo-advanced',
+  1441→  'addon-advanced-seo': 'addon-seo-advanced',
+  1442→  'addon-seo-audit': 'addon-seo-advanced',
+  1443→  copywriting: 'addon-copywriting',
+  1444→  migration: 'addon-migration',
+  1445→  'extra-revision': 'addon-extra-revision',
+  1446→  'custom-api': 'addon-custom-api',
+  1447→  'addon-crm-erp': 'addon-custom-api',
+  1448→  multilingual: 'addon-multilingual',
+  1449→  'document-hub': 'addon-document-hub',
+  1450→  'branded-sms': 'addon-branded-sms',
+  1451→  'addon-branded-sms': 'addon-branded-sms',
+  1452→  'addon-sms': 'addon-branded-sms',
+  1453→  'sms-integration': 'addon-branded-sms',
+  1454→  'custom-sender-id': 'addon-branded-sms',
+  1455→};
+  1456→
+  1457→export function normalizeCatalogProductId(productId: string): string {
+  1458→  const clean = (productId || '').trim();
+  1459→  if (!clean) return clean;
+  1460→  return CATALOG_PRODUCT_ALIASES[clean] || CATALOG_PRODUCT_ALIASES[clean.toLowerCase()] || clean;
+  1461→}
+  1462→
+  1463→/**
+  1464→ * Registry of all price books
+  1465→ */
+  1466→export const PRICE_BOOKS: Record<string, PriceBook> = {
+  1467→  'KE-2026-v1': PRICE_BOOK_KE_2026_V1,
+  1468→  'GLOBAL-2026-v1': PRICE_BOOK_GLOBAL_2026_V1,
+  1469→};
+  1470→
+  1471→/**
+  1472→ * Returns the active price book for a given market code.
+  1473→ */
+  1474→export function getPriceBookForMarket(marketCode: MarketCode): PriceBook {
+  1475→  const market = MARKETS[marketCode] || MARKETS.GLOBAL;
+  1476→  return PRICE_BOOKS[market.activePriceBookId] || PRICE_BOOK_GLOBAL_2026_V1;
+  1477→}
+  1478→
+  1479→/**
+  1480→ * Queries a price item for a given product and market.
+  1481→ */
+  1482→export function getProductPrice(productId: string, marketCode: MarketCode): CommercialPriceItem | null {
+  1483→  const book = getPriceBookForMarket(marketCode);
+  1484→  return book.items[productId] || book.items[normalizeCatalogProductId(productId)] || null;
+  1485→}
+  1486→
+  1487→/**
+  1488→ * Formats an amount with the market's standard currency formatting.
+  1489→ */
+  1490→export function formatCurrency(amount: number, currency: 'KES' | 'USD' | 'EUR' | 'GBP'): string {
+  1491→  if (currency === 'KES') {
+  1492→    return `KSh ${amount.toLocaleString('en-KE')}`;
+  1493→  }
+  1494→  if (currency === 'EUR') {
+  1495→    return `€${amount.toLocaleString('en-IE')}`;
+  1496→  }
+  1497→  if (currency === 'GBP') {
+  1498→    return `£${amount.toLocaleString('en-GB')}`;
+  1499→  }
+  1500→  return `$${amount.toLocaleString('en-US')}`;
+  1501→}
+  1502→
+  1503→/**
+  1504→ * Single Source of Truth Service Catalog for B2B Invoice Generation and Admin Suite
+  1505→ */
+  1506→export interface ServiceCatalogItem {
+  1507→  id: string;
+  1508→  category: 'websites' | 'domains' | 'care' | 'hosting' | 'addons';
+  1509→  name: string;
+  1510→  tagline: string;
+  1511→  priceKes: number;
+  1512→  priceUsd: number;
+  1513→  period: 'one-time' | 'month' | 'quarter' | 'half-year' | 'year' | 'biennial' | 'triennial';
+  1514→  badge?: string;
+  1515→  billingOptions?: BillingOption[];
+  1516→}
+  1517→
+  1518→export const CANONICAL_SERVICE_CATALOG: ServiceCatalogItem[] = [
+  1519→  // ── Web Development Packages ──
+  1520→  {
+  1521→    id: 'website-existing',
+  1522→    category: 'websites',
+  1523→    name: 'Existing Website (Bring Your Own Site)',
+  1524→    tagline: 'Already built your website? Connect it to our domain, hosting, care plans, or feature add-ons.',
+  1525→    priceKes: 0,
+  1526→    priceUsd: 0,
+  1527→    period: 'one-time',
+  1528→    badge: 'Already Have a Site',
+  1529→  },
+  1530→  {
+  1531→    id: 'pkg-launch',
+  1532→    category: 'websites',
+  1533→    name: 'Launch Website Package',
+  1534→    tagline: 'Up to 5 pages, WhatsApp chat, responsive UI, basic SEO foundation',
+  1535→    priceKes: 25000,
+  1536→    priceUsd: 450,
+  1537→    period: 'one-time',
+  1538→    badge: 'Starter',
+  1539→  },
+  1540→  {
+  1541→    id: 'pkg-business',
+  1542→    category: 'websites',
+  1543→    name: 'Business Website Package',
+  1544→    tagline: 'Up to 10 pages, headless CMS, analytics & lead funnel, 30-day warranty',
+  1545→    priceKes: 90000,
+  1546→    priceUsd: 950,
+  1547→    period: 'one-time',
+  1548→    badge: 'Popular',
+  1549→  },
+  1550→  {
+  1551→    id: 'pkg-professional',
+  1552→    category: 'websites',
+  1553→    name: 'Professional Website Package',
+  1554→    tagline: 'Up to 15 pages, multi-author CMS, search, CRM integration & 60-day warranty',
+  1555→    priceKes: 160000,
+  1556→    priceUsd: 1750,
+  1557→    period: 'one-time',
+  1558→    badge: 'Advanced UX',
+  1559→  },
+  1560→  {
+  1561→    id: 'pkg-ecommerce',
+  1562→    category: 'websites',
+  1563→    name: 'Ecommerce Starter Storefront',
+  1564→    tagline: 'Up to 50 products, catalog, shopping cart, M-Pesa STK & Card checkout',
+  1565→    priceKes: 90000,
+  1566→    priceUsd: 890,
+  1567→    period: 'one-time',
+  1568→    badge: 'Storefront',
+  1569→  },
+  1570→  {
+  1571→    id: 'pkg-ecommerce-business',
+  1572→    category: 'websites',
+  1573→    name: 'Ecommerce Business Platform',
+  1574→    tagline: '100+ products, coupons, inventory sync, dynamic shipping & accounting export',
+  1575→    priceKes: 175000,
+  1576→    priceUsd: 1650,
+  1577→    period: 'one-time',
+  1578→    badge: 'High-Volume',
+  1579→  },
+  1580→  {
+  1581→    id: 'pkg-custom-app',
+  1582→    category: 'websites',
+  1583→    name: 'Enterprise Web Application',
+  1584→    tagline: 'Custom web application architecture, PostgreSQL, API sync & custom flows',
+  1585→    priceKes: 320000,
+  1586→    priceUsd: 3600,
+  1587→    period: 'one-time',
+  1588→    badge: 'Enterprise',
+  1589→  },
+  1590→  {
+  1591→    id: 'service-admin-hub-starter',
+  1592→    category: 'websites',
+  1593→    name: 'Standalone Admin Media Hub (Retrofit)',
+  1594→    tagline: 'Independent Next.js admin control panel for existing websites with R2 media vault & banner editor',
+  1595→    priceKes: 45000,
+  1596→    priceUsd: 490,
+  1597→    period: 'one-time',
+  1598→    badge: 'Retrofit Hub',
+  1599→  },
+  1600→  {
+  1601→    id: 'service-admin-hub-corporate',
+  1602→    category: 'websites',
+  1603→    name: 'Corporate Operations Desk & Multi-User Admin',
+  1604→    tagline: 'Multi-user role-based admin workstation with content collections, live preview & audit logs',
+  1605→    priceKes: 85000,
+  1606→    priceUsd: 890,
+  1607→    period: 'one-time',
+  1608→    badge: 'Multi-User RBAC',
+  1609→  },
+  1610→  {
+  1611→    id: 'rate-extra-page',
+  1612→    category: 'websites',
+  1613→    name: 'Additional Web Page Build',
+  1614→    tagline: 'Custom responsive page design, layout, content formatting & technical SEO (per page)',
+  1615→    priceKes: 2000,
+  1616→    priceUsd: 40,
+  1617→    period: 'one-time',
+  1618→    badge: '+1 Page Unit',
+  1619→  },
+  1620→  {
+  1621→    id: 'rate-extra-landing-page',
+  1622→    category: 'websites',
+  1623→    name: 'Standalone Landing Page / Funnel',
+  1624→    tagline: 'High-conversion marketing landing page with hero CTA, testimonials & lead capture funnel',
+  1625→    priceKes: 15000,
+  1626→    priceUsd: 149,
+  1627→    period: 'one-time',
+  1628→    badge: 'Sales Funnel',
+  1629→  },
+  1630→
+  1631→  // ── Domains (Existing Connection & New Registrations) ──
+  1632→  {
+  1633→    id: 'domain-existing',
+  1634→    category: 'domains',
+  1635→    name: 'Connect Existing Domain (DNS & SSL Setup)',
+  1636→    tagline: 'Use a domain you already own — free DNS routing and automated HTTPS SSL configuration',
+  1637→    priceKes: 0,
+  1638→    priceUsd: 0,
+  1639→    period: 'one-time',
+  1640→    badge: 'Bring Your Own Domain',
+  1641→  },
+  1642→  {
+  1643→    id: 'domain-co-ke',
+  1644→    category: 'domains',
+  1645→    name: '.co.ke / .or.ke / .me.ke Domain Registration',
+  1646→    tagline: 'Official East African TLD registration with managed DNS, WHOIS protection & SSL',
+  1647→    priceKes: 1500,
+  1648→    priceUsd: 15,
+  1649→    period: 'year',
+  1650→    badge: 'Popular in Kenya',
+  1651→  },
+  1652→  {
+  1653→    id: 'domain-com',
+  1654→    category: 'domains',
+  1655→    name: '.com / .net Global Commercial Domain',
+  1656→    tagline: 'International commercial domain registration with managed DNS & privacy protection',
+  1657→    priceKes: 2500,
+  1658→    priceUsd: 20,
+  1659→    period: 'year',
+  1660→    badge: 'Global Standard',
+  1661→  },
+  1662→  {
+  1663→    id: 'domain-org',
+  1664→    category: 'domains',
+  1665→    name: '.org / .africa / .io Domain Registration',
+  1666→    tagline: 'Specialized domain registration for NGOs, institutions, pan-African & tech brands',
+  1667→    priceKes: 3500,
+  1668→    priceUsd: 28,
+  1669→    period: 'year',
+  1670→    badge: 'Org & Tech',
+  1671→  },
+  1672→
+  1673→  // ── Managed Care & Maintenance Retainers ──
+  1674→  {
+  1675→    id: 'care-essential',
+  1676→    category: 'care',
+  1677→    name: 'Care Essential Retainer',
+  1678→    tagline: 'Automated patch updates, 24/7 uptime monitoring & verified weekly offsite R2 backups',
+  1679→    priceKes: 5000,
+  1680→    priceUsd: 75,
+  1681→    period: 'month',
+  1682→    badge: '99.9% SLA',
+  1683→    billingOptions: generateBillingCycles(5000, 'KES', { annualDiscountPct: 20 }),
+  1684→  },
+  1685→  {
+  1686→    id: 'care-business',
+  1687→    category: 'care',
+  1688→    name: 'Care Business Retainer',
+  1689→    tagline: 'Daily backups, monthly content updates, Core Web Vitals maintenance & priority response',
+  1690→    priceKes: 10000,
+  1691→    priceUsd: 150,
+  1692→    period: 'month',
+  1693→    badge: 'Recommended',
+  1694→    billingOptions: generateBillingCycles(10000, 'KES', { annualDiscountPct: 20 }),
+  1695→  },
+  1696→  {
+  1697→    id: 'care-professional',
+  1698→    category: 'care',
+  1699→    name: 'Care Professional Retainer',
+  1700→    tagline: 'Dedicated engineering hours, quarterly roadmap, emergency SLA hotline & security audit',
+  1701→    priceKes: 20000,
+  1702→    priceUsd: 300,
+  1703→    period: 'month',
+  1704→    badge: 'Priority 1h',
+  1705→    billingOptions: generateBillingCycles(20000, 'KES', { annualDiscountPct: 20 }),
+  1706→  },
+  1707→  {
+  1708→    id: 'care-enterprise',
+  1709→    category: 'care',
+  1710→    name: 'Care Enterprise Retainer',
+  1711→    tagline: 'Dedicated DevOps engineer, 24/7 cluster monitoring & custom engineering sprint SLA',
+  1712→    priceKes: 40000,
+  1713→    priceUsd: 400,
+  1714→    period: 'month',
+  1715→    badge: 'Full DevOps',
+  1716→    billingOptions: generateBillingCycles(40000, 'KES', { annualDiscountPct: 20 }),
+  1717→  },
+  1718→
+  1719→  // ── Managed Cloud Hosting ──
+  1720→  {
+  1721→    id: 'host-essential',
+  1722→    category: 'hosting',
+  1723→    name: 'Host Essential Container',
+  1724→    tagline: '0.5 vCPU, 384MB RAM burst, 10GB NVMe, automated SSL, weekly R2 backups (KSh 4,500/yr)',
+  1725→    priceKes: 4500,
+  1726→    priceUsd: 49,
+  1727→    period: 'year',
+  1728→    billingOptions: generateBillingCycles(500, 'KES', { canonicalAnnualAmount: 4500, annualDiscountPct: 25 }),
+  1729→  },
+  1730→  {
+  1731→    id: 'host-business',
+  1732→    category: 'hosting',
+  1733→    name: 'Host Business Container',
+  1734→    tagline: '1.5 vCPU, 768MB RAM burst, 25GB NVMe, 5 email inboxes, daily R2 backups (KSh 8,500/yr)',
+  1735→    priceKes: 8500,
+  1736→    priceUsd: 99,
+  1737→    period: 'year',
+  1738→    badge: 'Popular',
+  1739→    billingOptions: generateBillingCycles(950, 'KES', { canonicalAnnualAmount: 8500, annualDiscountPct: 25 }),
+  1740→  },
+  1741→  {
+  1742→    id: 'host-pro',
+  1743→    category: 'hosting',
+  1744→    name: 'Host Professional Container',
+  1745→    tagline: '2.0 vCPU, 1.5GB RAM burst, 50GB NVMe, isolated Redis 7 cache, 30-day snapshots (KSh 15,000/yr)',
+  1746→    priceKes: 15000,
+  1747→    priceUsd: 189,
+  1748→    period: 'year',
+  1749→    badge: 'High Perf',
+  1750→    billingOptions: generateBillingCycles(1667, 'KES', { canonicalAnnualAmount: 15000, annualDiscountPct: 25 }),
+  1751→  },
+  1752→  {
+  1753→    id: 'host-cloud',
+  1754→    category: 'hosting',
+  1755→    name: 'Managed Cloud Cluster',
+  1756→    tagline: 'Dedicated 4.0 vCPU, 100GB NVMe, standalone PostgreSQL 16 & Redis (Multi-Cycle from KSh 3,200/mo)',
+  1757→    priceKes: 30000,
+  1758→    priceUsd: 300,
+  1759→    period: 'year',
+  1760→    badge: 'Multi-Cycle',
+  1761→    billingOptions: generateBillingCycles(3200, 'KES', { canonicalAnnualAmount: 30000, annualDiscountPct: 22 }),
+  1762→  },
+  1763→
+  1764→  // ── Production Add-Ons & Integrations ──
+  1765→  {
+  1766→    id: 'addon-blog-news',
+  1767→    category: 'addons',
+  1768→    name: 'Blog & Content Publishing Engine',
+  1769→    tagline: 'Self-hosted MDX or Headless CMS newsfeed with automated XML sitemaps',
+  1770→    priceKes: 7500,
+  1771→    priceUsd: 120,
+  1772→    period: 'one-time',
+  1773→  },
+  1774→  {
+  1775→    id: 'addon-advanced-form',
+  1776→    category: 'addons',
+  1777→    name: 'Multi-Step Lead / Survey Form',
+  1778→    tagline: 'Conditional branching, file attachments, and instant webhook dispatches',
+  1779→    priceKes: 5000,
+  1780→    priceUsd: 80,
+  1781→    period: 'one-time',
+  1782→  },
+  1783→  {
+  1784→    id: 'addon-booking',
+  1785→    category: 'addons',
+  1786→    name: 'Online Booking & Scheduling Engine',
+  1787→    tagline: 'Calendar sync, appointment reminders, and deposit payments',
+  1788→    priceKes: 15000,
+  1789→    priceUsd: 220,
+  1790→    period: 'one-time',
+  1791→  },
+  1792→  {
+  1793→    id: 'addon-payment-gateway',
+  1794→    category: 'addons',
+  1795→    name: 'Card & International Gateway (Paystack/Stripe)',
+  1796→    tagline: 'Full checkout integration supporting USD, EUR, GBP and regional card rails',
+  1797→    priceKes: 10000,
+  1798→    priceUsd: 150,
+  1799→    period: 'one-time',
+  1800→  },
+  1801→  {
+  1802→    id: 'addon-mpesa',
+  1803→    category: 'addons',
+  1804→    name: 'M-Pesa STK Push Gateway (Daraja API)',
+  1805→    tagline: 'Automated instant mobile checkout, callback reconciliation & ledger settlement',
+  1806→    priceKes: 10000,
+  1807→    priceUsd: 150,
+  1808→    period: 'one-time',
+  1809→    badge: 'Kenya SME',
+  1810→  },
+  1811→  {
+  1812→    id: 'addon-seo-advanced',
+  1813→    category: 'addons',
+  1814→    name: 'Advanced SEO & Schema.org Hardening',
+  1815→    tagline: 'Structured data snippets, Core Web Vitals optimization & Search Console verification',
+  1816→    priceKes: 15000,
+  1817→    priceUsd: 220,
+  1818→    period: 'one-time',
+  1819→  },
+  1820→  {
+  1821→    id: 'addon-copywriting',
+  1822→    category: 'addons',
+  1823→    name: 'Professional Copywriting (Per Section)',
+  1824→    tagline: 'Conversion-engineered English copywriting, value propositions & CTA narrative',
+  1825→    priceKes: 10000,
+  1826→    priceUsd: 180,
+  1827→    period: 'one-time',
+  1828→  },
+  1829→  {
+  1830→    id: 'addon-migration',
+  1831→    category: 'addons',
+  1832→    name: 'Complete Website & Content Migration',
+  1833→    tagline: 'Zero-downtime DNS transfer, asset preservation, and 301 redirect map',
+  1834→    priceKes: 5000,
+  1835→    priceUsd: 80,
+  1836→    period: 'one-time',
+  1837→  },
+  1838→  {
+  1839→    id: 'addon-multilingual',
+  1840→    category: 'addons',
+  1841→    name: 'Multilingual Localization (i18n)',
+  1842→    tagline: 'Multi-language content pipeline, language selector & localized SEO routing',
+  1843→    priceKes: 15000,
+  1844→    priceUsd: 240,
+  1845→    period: 'one-time',
+  1846→  },
+  1847→  {
+  1848→    id: 'addon-document-hub',
+  1849→    category: 'addons',
+  1850→    name: 'Document & PDF Vault (R2/S3)',
+  1851→    tagline: 'Searchable resource library, protected client file downloads & CDN delivery',
+  1852→    priceKes: 6000,
+  1853→    priceUsd: 120,
+  1854→    period: 'one-time',
+  1855→  },
+  1856→  {
+  1857→    id: 'addon-admin-dashboard',
+  1858→    category: 'addons',
+  1859→    name: 'Bespoke Client Admin & Media Vault Hub',
+  1860→    tagline: 'Subdomain admin panel for media uploads, hero CTA edits & announcements with zero code',
+  1861→    priceKes: 25000,
+  1862→    priceUsd: 299,
+  1863→    period: 'one-time',
+  1864→    badge: 'Admin Hub',
+  1865→  },
+  1866→  {
+  1867→    id: 'addon-branded-sms',
+  1868→    category: 'addons',
+  1869→    name: 'Branded SMS & Custom Sender ID Integration',
+  1870→    tagline: 'Official alphanumeric Sender ID (Safaricom/Airtel/Twilio), transactional triggers & 500 SMS credits',
+  1871→    priceKes: 18500,
+  1872→    priceUsd: 220,
+  1873→    period: 'one-time',
+  1874→    badge: 'Telco Verified',
+  1875→  },
+  1876→];
+  1877→
+  1878→/**
+  1879→ * Resolve multi-cycle billing options for a catalog service in any supported
+  1880→ * settlement currency directly from the canonical KE (KES) or GLOBAL (USD)
+  1881→ * price books so Admin B2B invoices match public store & pricing pages.
+  1882→ */
+  1883→export function getServiceBillingOptions(
+  1884→  service: Pick<ServiceCatalogItem, 'id' | 'billingOptions'>,
+  1885→  currency: 'KES' | 'USD' | 'EUR' | 'GBP',
+  1886→): BillingOption[] | undefined {
+  1887→  if (!service.billingOptions || service.billingOptions.length === 0) {
+  1888→    return undefined;
+  1889→  }
+  1890→
+  1891→  if (currency === 'KES') {
+  1892→    return PRICE_BOOK_KE_2026_V1.items[service.id]?.billingOptions ?? service.billingOptions;
+  1893→  }
+  1894→
+  1895→  const usdOptions = PRICE_BOOK_GLOBAL_2026_V1.items[service.id]?.billingOptions;
+  1896→  if (!usdOptions || usdOptions.length === 0) {
+  1897→    return service.billingOptions;
+  1898→  }
+  1899→
+  1900→  if (currency === 'USD') {
+  1901→    return usdOptions;
+  1902→  }
+  1903→
+  1904→  const fxMultiplier = currency === 'EUR' ? 0.92 : 0.79;
+  1905→  return usdOptions.map((opt) => {
+  1906→    const amount = Math.round(opt.amount * fxMultiplier * 100) / 100;
+  1907→    const monthlyEquivalent = Math.round(opt.monthlyEquivalent * fxMultiplier * 100) / 100;
+  1908→    const formattedMonthly = `${formatCurrency(monthlyEquivalent, currency)}/mo`;
+  1909→    const formatted =
+  1910→      opt.periodMonths === 1
+  1911→        ? formattedMonthly
+  1912→        : `${formatCurrency(amount, currency)} / ${opt.periodMonths} mos`;
+  1913→    return {
+  1914→      ...opt,
+  1915→      amount,
+  1916→      monthlyEquivalent,
+  1917→      formatted,
+  1918→      formattedMonthly,
+  1919→    };
+  1920→  });
+  1921→}
+  1922→
