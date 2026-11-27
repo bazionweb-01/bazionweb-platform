@@ -1,0 +1,182 @@
+    15→## Phase 0 — Boundaries and delivery baseline
+    16→
+    17→**Goal:** establish safe ownership and a repeatable working baseline before wiring production workflows.
+    18→
+    19→- [x] Confirm Bazionweb as commercial system of record and Bazion Platform as product/runtime control plane.
+    20→- [x] Confirm tenant and product installation are distinct; tenants may have zero or more installations.
+    21→- [x] Record the exact base commit and clean/dirty status of both repositories before each cross-repository slice. The 2026-11-13 checkpoint is recorded below; refresh it before each later cross-repository change.
+    22→- [x] Assign a stable `externalCustomerId` and `externalOrderId` mapping; do not use email or hostname as keys. *(Bazionweb derives `externalCustomerId` from `client.id` (`cust-...`), `idempotencyKey` from immutable `invoice.id:line:<index>:v1`, and `externalOrderId` from `<orderBase>:line:<index>` in `provisioning-request-builder.ts`; Platform indexes `(source, external_order_id)` and `(source, idempotency_key)` with no email/hostname joins.)*
+    23→- [x] Record environment, service URL, service identity, secret owner and database owner for each system. *(Documented in the Phase 0 baseline section below.)*
+    24→- [x] Choose the single OIDC identity authority and document account-linking and recovery policy. *(Bazion Platform `@bazion/auth` RS256 OIDC authority chosen with `(issuer, subject)` linking, non-email auto-merge prevention, hashed single-use order claims, and audited collision resolution; `bazionweb` OIDC BFF RP implemented under `/api/auth/oidc/*` in Phase 5.)*
+    25→- [x] Freeze product/offer ownership: Bazionweb owns commercial pricing; platform owns technical product releases and compatibility. *(Enforced via `@bazion/api-contracts`, price-free `GET /v1/internal/commercial/provisioning-catalog`, and Platform `offer-resolution.ts`; full Bazionweb checkout catalog cutover remains tracked in Phase 4.)*
+    26→- [x] Confirm the platform is the only service allowed to mutate Dokploy resources after hosting cutover. *(Target ownership & `shared-managed` non-Dokploy isolation confirmed; legacy Bazionweb `HostingService`/`DokployProvider` teardown & backfill remain gated in Phase 4 before production cutover.)*
+    27→
+    28→**Exit gate:** the two repositories, databases, identities and hosting side effects have explicit owners and a reproducible baseline.
+    29→
+    30→## Phase 1 — Versioned cross-system contract
+    31→
+    32→**Goal:** agree on the exact wire data before any purchase can provision a tenant.
+    33→
+    34→- [x] Define v1 request, operation snapshot and status-event schemas in `@bazion/api-contracts`.
+    35→- [x] Include external customer/order/offer references, pinned product/solution/template versions, idempotency, event and correlation identifiers.
+    36→- [x] Exclude pricing, payment instruments, secrets and provider credentials from the platform command.
+    37→- [x] Validate strict fields, identifier formats, hostnames, contact email and ready/failed status invariants.
+    38→- [x] Publish a versioned JSON Schema artifact and verify it stays synchronized with the runtime validator.
+    39→- [x] Add cross-repository consumer/provider contract tests against the same examples. *(`v1-contract-fixtures.json` shared across Platform Zod `contract-parity.test.ts` and Bazionweb Ajv `provisioning-contract.spec.ts`, alongside byte-identical v1 JSON Schema mirrors.)*
+    40→- [x] Document additive and breaking-change rules, deprecation window and minimum supported contract version. *(Defined in `@bazion/api-contracts` `contract-compatibility.ts` and `docs/contracts/commercial-platform-contract-v1.md`.)*
+    41→
+    42→**Exit gate:** both API implementations accept and reject the same versioned examples, and incompatible versions fail before provisioning.
+    43→
+    44→## Phase 2 — Platform tenant-to-installation registry
+    45→
+    46→**Goal:** persist product lifecycle separately from tenant identity and deployment state.
+    47→
+    48→- [x] Add the initial installation and durable provisioning-operation tables with pinned product/solution/template references, unique external order/idempotency references, request fingerprints and lifecycle fields in migrations `0018`–`0019` (hardened through `0024_commercial_platform_hardening.sql` and extended for installation changes in `0025_installation_changes.sql`).
+    49→- [x] Add database-enforced operation transition/update rules, immutable event history and the initial retry/terminal-state model.
+    50→- [x] Keep configuration history separate from product definitions; prohibit secret values in snapshots. *(Append-only `installation_configuration_versions`, recursive secret-key rejection in `installation-config.ts`, and `0024_commercial_platform_hardening.sql` immutability triggers.)*
+    51→- [x] Resolve verified-domain-to-installation routing before allowing multiple branded installations per tenant. *(Verified domain-to-installation resolution & conflict checks enforced via `tenant-resolution.ts` and migration `0024_`.)*
+    52→- [x] Add least-privilege grants, forced RLS for tenant-owned installations, tenant-aware foreign keys and append-only operation events.
+    53→- [ ] Complete live staging PostgreSQL migration & backup/restore recovery sign-off. *(`docs/operations/database-migrations-and-recovery.md`, `0024_commercial_platform_hardening.sql`, and `0025_installation_changes.sql` are implemented and registry-tested; live staging PG execution & backup/restore sign-off remain gated in Phase 7.)*
+    54→- [x] Add authenticated platform API routes to accept a request and retrieve an operation; commit the idempotent receipt before returning `202 Accepted`.
+    55→
+    56→**Exit gate:** an installation and operation can be created exactly once, queried, authorized and recovered without changing existing tenant behavior.
+    57→
+    58→## Phase 3 — Durable command and event delivery
+    59→
+    60→**Goal:** transfer paid provisioning requests and platform outcomes without dual writes.
+    61→
+    62→- [x] In Bazionweb, commit paid-order settlement and a provisioning outbox row in one database transaction. (`PaymentSettlementService.activatePaidSubscription` and `DiagnosticsService` `AUTO_APPLY_PAYMENT` enqueue per-line `PlatformProvisioningOutbox` rows inside Prisma `tx`.)
+    63→- [x] Add a delivery worker with bounded retries, exponential backoff, timeout policy and dead-letter visibility. (Both `PlatformProvisioningWorkerService` in Bazionweb and `PlatformStatusOutboxDispatcher` in the platform enforce bounded retries, jittered backoff, request timeouts, lease fencing, dead-lettering, and admin replay endpoints.)
+    64→- [x] Authenticate service calls with short-lived, audience-scoped credentials and least-privilege scopes. (Short-lived HS256 JWTs with strict `aud`/`scope`/TTL validation and rotation support plus `bazion_product_provisioner` least-privilege PostgreSQL grants.)
+    65→- [x] In the platform, persist an inbox/idempotency receipt before acknowledging the command. (`product_provisioning_inbox` + atomic operation/installation creation in migration `0019` and `POST /v1/internal/commercial/provisioning-requests`.)
+    66→- [x] Store platform status events in an outbox in the same transaction as operation state transitions. (`AFTER INSERT` trigger on `product_provisioning_operation_events` writes `product_provisioning_status_outbox` atomically.)
+    67→- [x] Deliver status callbacks to Bazionweb with signatures, event IDs, replay protection and retry/replay tools. (Signed `X-Bazion-Signature` callbacks with timestamps, `eventId` inbox deduplication, replay window enforcement, monotonic `PlatformProvisioningProjection`, and operator replay.)
+    68→- [x] Add reconciliation for accepted-without-status, duplicate, stale and permanently-failed messages. (Platform and Bazionweb admin reconciliation reports plus lagging-operation polling.)
+    69→- [x] Pass required dual-repo CI for transaction atomicity, duplicate delivery and service downtime across both services. *(Run `43470680396`, job `132041433181`, passed with read-only GitHub App checkout, contract parity, isolated PostgreSQL migrations for both repos, unit/auth/tenant tests, the joint commercial-platform E2E suite and full build.)*
+    70→- [ ] Execute the same verification in staging with both PostgreSQL instances and confirm zero unresolved drift.
+    71→
+    72→**Exit gate:** neither a lost message nor duplicate delivery can lose or multiply a paid provisioning request.
+    73→
+    74→## Phase 4 — Product resolution and single hosting authority
+    75→
+    76→**Goal:** map offers to validated product composition and make platform deployments authoritative.
+    77→
+    78→- [x] Define a strict, versioned, price-free catalog contract and published JSON Schema for offer/version → product/solution/template releases, module entitlements and supported distribution mode (`@bazion/api-contracts`, `provisioning-catalog.ts`).
+    79→- [x] Keep offer authority in a Platform-owned allowlist; reject unbound offers, version/composition drift, retired or unstable releases, and unsupported distribution before creating a provisioning operation. The active list remains empty until a stable composition is available.
+    80→- [x] Expose `GET /v1/internal/commercial/provisioning-catalog` to machine clients with the `commercial:provisioning:read` scope; the response excludes pricing and only contains active stable shared-managed bindings.
+    81→- [ ] Publish the first production offer binding only after the product, solution, template and module versions are `stable` and promoted through `verifyOfferBindingReleaseTrio` / `promoteApprovedProductionOfferBindings`. Current `church-ministry` manifests remain `partial` (`website-launch` is staging-only).
+    82→- [x] Make Bazionweb consume the Platform catalog at quote time and persist its immutable offer/composition binding on invoice line items. *(The Bazionweb catalog service uses the read-only machine scope, strips caller snapshots, rejects ambiguous versions, requires production HTTPS and fails closed; the delivery builder accepts only that pinned binding.)*
+    83→- [x] Prove shared-managed provisioning only creates tenant/installation/entitlement records and never calls Dokploy or allocates a tenant database. *(Covered by `product-configuration.test.ts` and the Phase 7 integration assertion; the fast test asserts hosting provider methods are never called.)*
+    84→- [ ] For dedicated deployments, keep intake disabled until tenant-scoped credentials are provisioned in the production secret manager and verified end-to-end. *(`SecretManagerTenantHostingSecretResolver` and `SecretManagerTenantDatabaseSecretResolver` now resolve per-tenant paths through HTTPS with bounded caching and strict secret validation; production bootstrap installs the configured database resolver. `dedicated` distribution remains rejected pending real provider credentials and end-to-end staging verification.)*
+    85→- [x] Expose provider inspection, idempotent stop and guarded remove through audited Platform owner routes. *(The adapter verifies provider, resource, tenant, environment and expected resource name; removal requires suspension under a row lock and retains persistent volumes.)*
+    86→- [x] Enforce the Bazionweb hosting cutover guard across all legacy Dokploy/diagnostics/hosting mutation paths and replace blanket `ALLOW_LEGACY_PROVISIONING=true` with a time-limited, ticket-backed, audited rollback window (`platform-ssot-guard.ts`, `dokploy.provider.ts`, `diagnostics.service.ts`, `hosting.service.ts`).
+    87→- [ ] Complete live dual-read review, customer row mapping, rollback drill sign-off, and legacy `HostingService` / `DokployProvider` teardown. *(`compareHostingProjectionDualRead` and `executeAuditedRollbackDrill` are implemented in `platform-hosting-cutover.service.ts`, and purchase/lifecycle mutations route through Platform, but retiring legacy Bazionweb mutation code awaits live customer mapping & rollback drill evidence.)*
+    88→- [x] Keep tenant commerce/donations and Bazion package billing in separate ledgers and webhook identities. *(Bazionweb owns commercial invoices/payments; Platform never reads or writes that database.)*
+    89→
+    90→**Exit gate:** a product offer resolves deterministically and only the platform can create, update or recover its runtime deployment.
+    91→
+    92→## Phase 5 — Identity and user/admin experience
+    93→
+    94→**Goal:** give customers one identity and make dashboard ownership easy to understand.
+    95→
+    96→- [x] Select and operate one OIDC issuer/authority; migrate/link accounts using `(issuer, subject)`, not email. *(Platform `@bazion/auth` RS256 OIDC authority + durable `(issuer, subject)` linking paired with Bazionweb server-side PKCE S256 BFF Relying Party `/api/auth/oidc/{login,callback,session,logout}`.)*
+    97→- [x] Define tenant owner invitation, acceptance, recovery, email change and account merge flows. *(Atomic order claims, verified email-change revocation, explicit collision logging without silent email merge, and support resolution implemented on Platform.)*
+    98→- [x] Keep Bazionweb portal focused on invoices, subscriptions, proposals and commercial support. *(Bazionweb `/portal/account` self-service subscription cancellation `POST /api/v1/subscriptions/:id/cancel`, `/portal/assets` external `NEXT_PUBLIC_PLATFORM_APP_URL` workspace deep link, `/portal/login` OIDC initiation, and HttpOnly BFF session handling implemented.)*
+    99→- [x] Keep platform workspace focused on site/product settings and tenant activity.
+   100→- [x] Keep Bazionweb super-admin focused on catalog prices, customers, sales, invoices and support. *(Cross-dashboard opaque-ID deep links and fail-closed `PlatformSsotGuard` legacy hosting isolation enforced across Bazionweb & Platform.)*
+   101→- [x] Keep platform super-admin focused on tenants, product releases, domains, modules, deployments and recovery.
+   102→- [x] Add cross-dashboard deep links with shared external references and least-privilege scopes. *(Platform `POST /v1/auth/deep-links/resolve` + configurable URL helpers; hardcoded `localhost:3100` links removed from `apps/admin`)*
+   103→- [x] Test unauthorized tenant access, account linking collisions, role boundaries and logout/session expiry.
+   104→
+   105→**Exit gate:** one customer account reaches the correct billing and product workspace without duplicate identities or ambiguous admin actions.
+   106→
+   107→## Phase 6 — Durable provisioning saga and lifecycle coordination
+   108→
+   109→**Goal:** orchestrate multi-step provisioning with visible progress and explicit compensating actions.
+   110→
+   111→- [x] Implement a durable saga state machine keyed by the platform operation ID and originating order ID. *(Lease-fenced `PostgresProvisioningSagaJournal` + `0021`/`0024` schema and `CommercialProvisioningSagaOrchestrator`.)*
+   112→- [x] Model forward steps explicitly: validate release/offer, create or link tenant, create installation, apply safe configuration, bind domain, request hosting, verify readiness.
+   113→- [x] Persist each step attempt, result, timestamps, retry count, provider reference and correlation ID before advancing.
+   114→- [x] Define a compensation for every reversible forward step; examples include release an unbound domain, stop a newly-created deployment, mark an installation failed, or retain an already-created tenant for operator review.
+   115→- [x] Classify failures as retryable, terminal or compensation-required; never compensate for a transient timeout before checking provider state.
+   116→- [x] Run compensations in reverse order, make each compensation idempotent, and persist compensation progress independently.
+   117→- [x] If compensation fails or data has become customer-owned, enter `compensation_required` and require an audited operator action instead of destructive cleanup.
+   118→- [x] Expose current step, last safe error code, retry, resume and compensation state in platform admin; expose only customer-safe operation status in Bazionweb.
+   119→- [x] Add failure injection tests after every step, including duplicate events, worker restart, provider timeout-after-success, retry exhaustion and failed compensation. *(Unit & local PG failure-injection suite passes; live dedicated Dokploy adapter remains gated in Phase 4.)*
+   120→- [x] Add subscription lifecycle commands: activate, grace, suspend, reactivate and cancel; make suspension reversible and deletion a separately approved retention workflow. *(Backed by AES-256-GCM encrypted offboarding archives in `@bazion/storage` and Bazionweb self-service `POST /api/v1/subscriptions/:id/cancel`.)*
+   121→- [x] Publish completion/failure/lifecycle events through the platform outbox; update Bazionweb projections idempotently.
+   122→
+   123→**Exit gate:** every partial failure is inspectable and recoverable; retry/compensation cannot create duplicate tenants, installations or workloads; destructive actions never run implicitly.
+   124→
+   125→## Phase 7 — Pilot, cutover and operations
+   126→
+   127→**Goal:** migrate incrementally and prove operational recovery before general availability.
+   128→
+   129→- [ ] Run contract tests and a staging pilot for one offer and one product release. *(Shared v1 contract/fixture tests pass across both repos; live remote staging pilot execution awaits `stable` release promotion & staging deployment.)*
+   130→- [x] Exercise payment success, duplicate payment delivery, provisioning, retry, compensation, suspension and reactivation end-to-end in required CI. *(The isolated dual-repo suite passed in run `43470680396`, job `132041433181`; both repositories' migrations and the full cross-repo PostgreSQL flow completed.)*
+   131→- [ ] Repeat the end-to-end exercise in live staging before closing this gate.
+   132→- [x] Reconcile commercial orders ↔ platform operations ↔ installations ↔ deployments with exception reports.
+   133→- [x] Set SLOs for command acceptance, ready time, callback lag and stuck-operation age.
+   134→- [x] Add metrics, structured logs, correlation propagation and alerts without exposing PII/secrets.
+   135→- [ ] Configure external OpenTelemetry (OTel) collector trace export in staging/production if distributed trace export is required for cutover sign-off. *(No OTLP exporter is currently wired; if required, implement the opt-in exporter and configure its endpoint and credentials through the staging secret store.)*
+   136→- [ ] Train operators on replay, retry, resume, compensation and customer communication runbooks. *(Runbooks and readiness drills are implemented; human operator training and staging `pg_dump`/`pg_restore` sign-off remain open.)*
+   137→- [ ] Canary one paid customer, verify backups/restore and rollback, then expand by offer and tenant cohort.
+   138→- [ ] Remove legacy provisioning only after zero unresolved mismatches and a completed rollback window.
+   139→
+   140→**Exit gate:** monitored pilot meets SLOs, recovery exercises pass, and every active customer/order has one authoritative lifecycle record.
+   141→
+   142→## Audit intake: findings and current disposition
+   143→
+   144→The second repository audit agrees with this roadmap on independent systems of record, durable asynchronous delivery, one hosting authority and one identity authority. It is useful as a **readiness and defect list**, not as a replacement architecture. Its sample `/sync/events` payload and one-client/one-tenant model are not adopted; the strict versioned provisioning contract and tenant-to-installation model remain the integration boundary. Several findings in the pasted audit describe an earlier source snapshot; this section records which are already fixed and which remain verified work.
+   145→
+   146→The pasted audit compared `feature/church-ministry-platform` (`8d19d09`) against an earlier snapshot. Its branch counts and statements about work still needing comparison are historical, not current status. The verified configuration, RLS, and offboarding behavior was subsequently ported into the existing installation model and numbered migrations through `0025`. **Do not merge that branch wholesale, renumber migrations already applied, or create a second installation model.**
+   147→
+   148→### Verified pre-sync risks — current disposition
+   149→
+   150→The following findings describe earlier snapshots. Their completion state is tracked in Phases 0–7 below; do not treat the old audit wording as a new open task.
+   151→
+   152→- **Resolved in code:** verified-host routing precedence, SQL parameter binding, rate-limit reset false-success, maintenance-mode enforcement, optional-module defaults, generic organization seeding, and local-only development host creation.
+   153→- **Resolved in code:** paid-settlement provisioning outbox writes, grace-first dunning and lifecycle outbox delivery, sandbox mutation blocking, verified Dokploy application references, and a single deterministic npm lock/install policy.
+   154→- **Resolved in code:** lowercase contract validation, shared positive/negative fixtures, strict offer/composition resolution, and bounded outbox PII redaction.
+   155→- **Still operationally gated:** production Secret Manager provisioning for dedicated mode; reconciliation of legacy hosting references; live staging, backup/restore, rollback, operator training, stable release promotion, canary, and legacy teardown. These remain open in Phases 2, 4, and 7.
+   156→
+   157→## Detailed phase checklist and audit-driven work
+   158→
+   159→### Phase 0 — Ownership and readiness baseline
+   160→
+   161→- [x] Record both repository URLs, branch names, base SHAs, clean/dirty status, deploy environments, service URLs and schema versions for each implementation slice. *(Recorded in the Phase 0 / Cross-repository baseline section below.)*
+   162→- [x] Keep Bazionweb as the only owner of prices, invoices, paid-order settlement, subscriptions and commercial customer support.
+   163→- [x] Keep Bazion Platform as the only owner of tenant lifecycle, product installations, module entitlements, verified domains and runtime deployments.
+   164→- [x] Document which service owns each credential, signing key, database role and provider account; store only references to secrets in control-plane rows. *(Documented in the Phase 0 baseline section below; enforced by `assertSafeEffect`, `tenantHostingDockerSecretReference`, and recursive secret-key rejection in `customerConfigurationSchema`.)*
+   165→- [x] Fix the production tenant-selector bypass before enabling commercial commands; verified hostname routing now wins and explicit selection is local-development-only.
+   166→- [x] Fix the tenant audit filter and pagination parameter binding; route tests cover queries with and without filters.
+   167→- [x] Remove the rate-limit reset false-success path and misleading UI; disclose that the current stores do not support targeted resets.
+   168→- [x] Remove implicit church/product initialization from generic organization creation, default optional product modules off, and keep local tenant domains development-only.
+   169→- [x] Connect the maintenance control to the church public request path. Public site/content and new contribution/contact submissions return a scoped `503` notice; admin routes, provider callbacks and existing payment-status lookups remain available. Malformed/unavailable maintenance settings fail closed. Focused route/unit tests and API typecheck pass.
+   170→- [x] Implement idempotent product-specific configuration in the installation workflow. *(`product-configuration.ts` + `saga-orchestrator.ts` + `runtime.ts` + `commercial-status-worker.ts` write idempotent v1 `installation_configuration_versions`, `tenant_module_entitlements` (`ON CONFLICT DO NOTHING`), and `tenant_platform_settings` (`ON CONFLICT DO NOTHING`); verified in `product-configuration.test.ts`, `phase6.integration.test.ts`, and `phase7.integration.test.ts`.)*
+   171→- [x] Add a server-side guard that blocks prohibited mutations from sandbox/impersonation tokens; define allowed read-only actions and test representative API writes. Do not rely on the web UI to enforce this boundary. *(`Bazionweb`: global `SandboxReadOnlyGuard` + `JwtAuthGuard` + `SubscriptionGuard` + `@AllowSandboxMutation()` on `/auth/logout` with `sandbox.mutation_blocked` audit events (`sandbox-readonly.guard.spec.ts`, `subscription.guard.spec.ts`); `Platform`: `@bazion/auth` `requireActiveTenantPermission`/`requirePlatformPermission` read-only enforcement + `apps/api/src/app.ts` hook allowing only `/v1/auth/logout` & `/api/auth/sign-out` (`tenant-context.test.ts`, `oidc-routes.test.ts`).)*
+   172→- [x] Pass a verified Dokploy workload/application identifier to the commercial SSL remediation domain bind and test the exact provider payload (Bazionweb `a4f2282`).
+   173→- [ ] Reconcile and map existing commercial hosting rows that lack a stored provider/Platform deployment reference before enabling remediation or retiring legacy mutation paths (tracked with Phase 4 hosting cutover).
+   174→- [x] Choose one lock/install policy for the npm workspaces and make CI and Docker use it deterministically (`npm ci` from the intended lock authority); remove accidental per-app drift. *(`Bazionweb`: root `package-lock.json` authority with strict root `npm ci --ignore-scripts` across `.github/workflows/ci-cd.yml`, `apps/api/Dockerfile`, and `apps/web/Dockerfile`; removed orphaned `apps/api/package-lock.json`; synchronized `prisma/schema.prisma` & `apps/api/prisma/migrations`; verified via `scripts/check-workspace-invariants.mjs`, `workspace-invariants.spec.ts`, and `npm ci --dry-run`. `Platform`: single root `pnpm-lock.yaml` with `pnpm install --frozen-lockfile`. Remote CI/Docker image builds await execution on GitHub Actions / Docker daemon.)*
+   175→- [x] Agree that an order can provision one installation in v1. Add a stable order-line reference before allowing several installations from one order. *(`D:\bazionweb` `provisioning-request-builder.ts` derives unique per-line `idempotencyKey` (`bazionweb:order:<invoice.id>:line:<index>:v1`) and `externalOrderId` (`<orderBase>:line:<index>`), enforcing one installation per line in v1 alongside Platform's unique `(source, external_order_id)` and `(source, idempotency_key)` indexes.)*
+   176→- [x] Confirm shared-managed products use the platform's shared tenant database and do not create a Dokploy deployment. *(Verified by `saga-orchestrator.ts` + fast unit test `product-configuration.test.ts` + PostgreSQL integration suites `phase6.integration.test.ts` & `phase7.integration.test.ts`: `provision_hosting` never invokes `hostingRuntime` for `shared-managed` and records `{ hosting_mode: "shared_managed", isolation_tier: "shared" }`.)*
+   177→- [x] Port and harden configuration transforms, secret-key rejection, forward-only versioning, and 30-day offboarding archive/retention controls without replaying or renumbering migrations `0016`–`0019`. *(Implemented via `config-and-archive.ts`, `installation-config.ts`, `LocalPrivateArchiveStorage` / `S3PrivateArchiveStorage` + `createPrivateArchiveStorageFromEnv` + `verifyPrivateArchiveRoundTrip` in `@bazion/storage`, `0021`/`0024` immutability triggers, and `InstallationOffboardingService`.)*
+   178→
+   179→**Phase 0 exit evidence:** regression tests cover every production selector and audited no-op; both repositories have a recorded baseline; ownership and hosting boundaries are written down.
+   180→
+   181→### Phase 1 — Wire contracts and catalogue agreement
+   182→
+   183→- [x] Keep v1 strict, lowercase identifiers, immutable versions, stable external IDs, idempotency and correlation IDs; keep runtime Zod and generated JSON Schema in exact agreement. Runtime catalog-ID validation now rejects uppercase as the published schema does, with regression coverage.
+   184→- [x] Normalize commercial contact email before serialization; keep the platform contract's lowercase rule and do not treat rejection as normalization. *(Implemented via `normalizeContactEmail()` in Bazionweb `provisioning-request-builder.ts`.)*
+   185→- [x] Replace historical fictional examples with the real staging offer (`website-launch`) and fail-closed production promotion helpers (`verifyOfferBindingReleaseTrio` / `promoteApprovedProductionOfferBindings`).
+   186→- [x] Define a platform-authored, versioned offer-to-product binding. Bazionweb may send pinned composition, but the platform must independently validate that the offer version resolves to that allowed composition.
+   187→- [x] Omit unused customer `displayName` and `primaryContact` from outbound provisioning commands by default, redact accepted outbox payloads in Bazionweb, and enforce scheduled outbox retention redaction (`platform-provisioning-worker.service.ts`, `provisioning.ts` v1 schema).
+   188→- [x] Add shared positive/negative fixtures consumed by both Bazionweb's Ajv validator and Platform's Zod validator; run them in both CI pipelines. *(`v1-contract-fixtures.json` validated by `contract-parity.test.ts` and `provisioning-contract.spec.ts`.)*
+   189→- [x] Specify compatibility rules: additive optional fields within a major contract, reject unknown breaking versions, a published deprecation period, and the minimum supported version. *(`contract-compatibility.ts` + `docs/contracts/commercial-platform-contract-v1.md`.)*
+   190→- [x] Keep subscription lifecycle operations out of `provision-product-request-v1`; define separate versioned activate/grace/suspend/reactivate/cancel commands with stable event IDs and order/subscription references.
+   191→- [x] Define a separate versioned `installation-change-command-v1` contract (`@bazion/api-contracts`, `InstallationChangeService`, `0025_installation_changes.sql`, `POST /v1/internal/commercial/installation-changes`) with order-line/target-installation identifiers, pinned base-composition preservation, idempotent replay, compatibility checks, audit logging, and rollback.
+   192→
+   193→### Phase 2 — Tenant and installation registry
+   194→
+
+[showing lines 15-194 of 323; use offset=195 with limit to continue reading]

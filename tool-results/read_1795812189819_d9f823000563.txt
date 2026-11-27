@@ -1,0 +1,1195 @@
+     1→{
+     2→  "schemaVersion": "1.0.0",
+     3→  "generatedFrom": "Bazion Web advertised service catalogue supplied by the owner; reviewed 5 November 2026",
+     4→  "principle": "Each capability maps to a domain module. It is not a one-package-per-line implementation plan.",
+     5→  "modules": [
+     6→    {
+     7→      "id": "platform-identity",
+     8→      "name": "Identity, authentication and access control",
+     9→      "classification": "module",
+    10→      "sourcePath": [
+    11→        "packages/platform-identity",
+    12→        "packages/auth"
+    13→      ],
+    14→      "status": "implemented",
+    15→      "scope": "Better Auth sessions, organization membership, tenant roles, organization profile updates, platform member directory, service identity tokens and versioned module-owned permissions are implemented."
+    16→    },
+    17→    {
+    18→      "id": "tenant-control-plane",
+    19→      "name": "Tenant registry, provisioning, domain ownership and platform administration",
+    20→      "classification": "roadmap-capability",
+    21→      "sourcePath": [
+    22→        "packages/auth",
+    23→        "packages/database",
+    24→        "apps/admin"
+    25→      ],
+    26→      "status": "partial",
+    27→      "scope": "Tenant registry, organization provisioning, lifecycle controls, owner assignment, tenant settings, audited platform administration, and DNS TXT challenge/verification controls exist. Finish recovery UX, production domain routing and TLS lifecycle."
+    28→    },
+    29→    {
+    30→      "id": "module-entitlements",
+    31→      "name": "Module registry, plans, feature gates and quotas",
+    32→      "classification": "roadmap-capability",
+    33→      "sourcePath": [
+    34→        "apps/admin",
+    35→        "apps/api/src/modules/admin",
+    36→        "packages/database"
+    37→      ],
+    38→      "status": "partial",
+    39→      "scope": "Manifest-backed tenant module overrides, dependency checks, and audited enable/disable controls exist. Extend enforcement to supported module APIs and add plan quotas, usage metering, and safe module migrations."
+    40→    },
+    41→    {
+    42→      "id": "design-system",
+    43→      "name": "Shared UI and brand/theme system",
+    44→      "classification": "roadmap-capability",
+    45→      "sourcePath": [
+    46→        "packages/ui"
+    47→      ],
+    48→      "status": "partial",
+    49→      "scope": "A Button exists. Add tokens, typography, forms, navigation, tables, accessibility and tenant themes."
+    50→    },
+    51→    {
+    52→      "id": "website-content",
+    53→      "name": "CMS, articles, news and publishing",
+    54→      "classification": "module",
+    55→      "sourcePath": [
+    56→        "packages/content"
+    57→      ],
+    58→      "status": "planned",
+    59→      "scope": "Tenant-scoped pages, posts, revisions, publishing, scheduling and editorial roles."
+    60→    },
+    61→    {
+    62→      "id": "page-experience",
+    63→      "name": "Visual page builder, blocks, layouts and templates",
+    64→      "classification": "roadmap-capability",
+    65→      "sourcePath": [
+    66→        "packages/page-builder",
+    67→        "templates"
+    68→      ],
+    69→      "status": "planned",
+    70→      "scope": "Approved schema-driven blocks, responsive layouts, preview, versioned templates and safe upgrades."
+    71→    },
+    72→    {
+    73→      "id": "forms-leads",
+    74→      "name": "Forms, lead capture and submissions",
+    75→      "classification": "module",
+    76→      "sourcePath": [
+    77→        "packages/forms",
+    78→        "apps/api/src/modules/forms-leads",
+    79→        "apps/storefront/app/admin/forms-leads-admin.tsx"
+    80→      ],
+    81→      "status": "implemented",
+    82→      "scope": "Tenant-isolated website enquiries have consent validation, public enquiry policy exposure, workflow status triage, protected paginated JSON/CSV export, scheduled retention cleanup and tenant admin UI."
+    83→    },
+    84→    {
+    85→      "id": "contacts-crm",
+    86→      "name": "Contacts, CRM and customer directory",
+    87→      "classification": "module",
+    88→      "sourcePath": [
+    89→        "packages/contacts"
+    90→      ],
+    91→      "status": "planned",
+    92→      "scope": "Reusable people, households, organizations, subscribers and customer records; relationships, notes, tags, consent, communication preferences and imports/exports."
+    93→    },
+    94→    {
+    95→      "id": "search-seo-localization",
+    96→      "name": "Search, SEO, structured data and localized content",
+    97→      "classification": "roadmap-capability",
+    98→      "sourcePath": [
+    99→        "packages/search",
+   100→        "packages/seo",
+   101→        "packages/localization"
+   102→      ],
+   103→      "status": "planned",
+   104→      "scope": "Start with PostgreSQL FTS; add external search only when needed. Shared metadata, sitemap, locale and translated content."
+   105→    },
+   106→    {
+   107→      "id": "marketing-communications",
+   108→      "name": "Newsletter, transactional messaging and channel integrations",
+   109→      "classification": "roadmap-capability",
+   110→      "sourcePath": [
+   111→        "packages/notifications"
+   112→      ],
+   113→      "status": "partial",
+   114→      "scope": "Newsletter campaigns, subscriber segmentation and provider-specific campaign connectors; transactional delivery lives in notifications."
+   115→    },
+   116→    {
+   117→      "id": "media-storage",
+   118→      "name": "Uploads, media library and object storage",
+   119→      "classification": "module",
+   120→      "sourcePath": [
+   121→        "packages/storage",
+   122→        "apps/api/src/modules/media"
+   123→      ],
+   124→      "status": "implemented",
+   125→      "scope": "Tenant-scoped media uploads, persistent asset metadata, storage quota/usage metering, image variant transforms (thumbnail/card/hero) and guarded reference-checked deletion use local and S3-compatible storage adapters."
+   126→    },
+   127→    {
+   128→      "id": "document-management",
+   129→      "name": "Secure document vault, searchable downloads and generated documents",
+   130→      "classification": "roadmap-capability",
+   131→      "sourcePath": [
+   132→        "packages/documents"
+   133→      ],
+   134→      "status": "planned",
+   135→      "scope": "Tenant-safe metadata, permissions, versioning, PDF output, retention and audit."
+   136→    },
+   137→    {
+   138→      "id": "commerce",
+   139→      "name": "Products, variants, carts, checkout and orders",
+   140→      "classification": "module",
+   141→      "sourcePath": [
+   142→        "packages/commerce-domain",
+   143→        "apps/api/src/modules/commerce"
+   144→      ],
+   145→      "status": "implemented",
+   146→      "scope": "Tenant-scoped storefront, search/categories, product details, catalog editor/deletion, guest cart/checkout, order lifecycle (fulfill, cancel, refund with stock release/restock) and live Daraja M-Pesa payment reconciliation are implemented."
+   147→    },
+   148→    {
+   149→      "id": "payments",
+   150→      "name": "Payment orchestration and provider adapters",
+   151→      "classification": "roadmap-capability",
+   152→      "sourcePath": [
+   153→        "packages/payments"
+   154→      ],
+   155→      "status": "partial",
+   156→      "scope": "Development mock and Daraja M-Pesa STK Push with token-protected callbacks exist. Validate sandbox/live merchant flows and add callback-loss reconciliation, refunds, reversals and card/PayPal adapters."
+   157→    },
+   158→    {
+   159→      "id": "inventory-pricing",
+   160→      "name": "Stock, price lists, promotions and coupons",
+   161→      "classification": "roadmap-capability",
+   162→      "sourcePath": [
+   163→        "packages/commerce-domain",
+   164→        "apps/api/src/modules/commerce"
+   165→      ],
+   166→      "status": "partial",
+   167→      "scope": "Basic stock fields and reservations exist. Add adjustment ledger, warehouses, variants, price rules and promotions."
+   168→    },
+   169→    {
+   170→      "id": "fulfilment",
+   171→      "name": "Shipping, courier, delivery and returns",
+   172→      "classification": "roadmap-capability",
+   173→      "sourcePath": [
+   174→        "packages/fulfilment"
+   175→      ],
+   176→      "status": "planned",
+   177→      "scope": "Shipping quotes, zones, carrier adapters, tracking, fulfilment workflow, returns and refunds."
+   178→    },
+   179→    {
+   180→      "id": "booking",
+   181→      "name": "Appointments, availability and calendar resources",
+   182→      "classification": "roadmap-capability",
+   183→      "sourcePath": [
+   184→        "packages/booking"
+   185→      ],
+   186→      "status": "partial",
+   187→      "scope": "Base booking type and window validation exist. Add resource availability, conflicts, time zones, recurring rules and reminders."
+   188→    },
+   189→    {
+   190→      "id": "client-portals",
+   191→      "name": "Customer and institutional self-service portals",
+   192→      "classification": "roadmap-capability",
+   193→      "sourcePath": [
+   194→        "apps/storefront",
+   195→        "apps/admin"
+   196→      ],
+   197→      "status": "partial",
+   198→      "scope": "Login, workspace selection and client workspace administration exist. Add customer portal features and module-driven navigation."
+   199→    },
+   200→    {
+   201→      "id": "subscriptions-billing",
+   202→      "name": "SaaS subscriptions, invoices and commercial entitlements",
+   203→      "classification": "roadmap-capability",
+   204→      "sourcePath": [
+   205→        "packages/billing"
+   206→      ],
+   207→      "status": "planned",
+   208→      "scope": "Keep Bazion subscription billing separate from client checkout/payment ledgers."
+   209→    },
+   210→    {
+   211→      "id": "education",
+   212→      "name": "School management and learning management",
+   213→      "classification": "roadmap-capability",
+   214→      "sourcePath": [
+   215→        "packages/education"
+   216→      ],
+   217→      "status": "planned",
+   218→      "scope": "Admissions, students/guardians, classes, timetable, attendance, assessment, fees, LMS and certificates."
+   219→    },
+   220→    {
+   221→      "id": "ministry",
+   222→      "name": "Church and ministry management",
+   223→      "classification": "roadmap-capability",
+   224→      "sourcePath": [
+   225→        "packages/ministry"
+   226→      ],
+   227→      "status": "planned",
+   228→      "scope": "Members/families, groups, attendance, events, volunteers, giving, communications and reports."
+   229→    },
+   230→    {
+   231→      "id": "healthcare",
+   232→      "name": "Clinic operations and patient administration",
+   233→      "classification": "roadmap-capability",
+   234→      "sourcePath": [
+   235→        "packages/healthcare"
+   236→      ],
+   237→      "status": "planned",
+   238→      "scope": "Appointment and operational workflows; sensitive health records require separate security and compliance review."
+   239→    },
+   240→    {
+   241→      "id": "erp-supply-chain",
+   242→      "name": "ERP, finance and supply-chain workflows",
+   243→      "classification": "roadmap-capability",
+   244→      "sourcePath": [
+   245→        "packages/erp"
+   246→      ],
+   247→      "status": "planned",
+   248→      "scope": "Composable finance, billing, purchasing, stock, supplier and operational workflows; build only against validated requirements."
+   249→    },
+   250→    {
+   251→      "id": "integration-hub",
+   252→      "name": "Provider adapters, API connections and webhook delivery",
+   253→      "classification": "roadmap-capability",
+   254→      "sourcePath": [
+   255→        "packages/integrations"
+   256→      ],
+   257→      "status": "planned",
+   258→      "scope": "Central credentials, scoped connections, signatures, retries, replay protection and health checks."
+   259→    },
+   260→    {
+   261→      "id": "hosting-control-plane",
+   262→      "name": "Hosting plans, compute resources, clusters and resource quotas",
+   263→      "classification": "roadmap-capability",
+   264→      "sourcePath": [
+   265→        "packages/hosting"
+   266→      ],
+   267→      "status": "planned",
+   268→      "scope": "Provider-neutral provisioning and metering. Hosting tiers are entitlements, not separate codebases."
+   269→    },
+   270→    {
+   271→      "id": "domains-email",
+   272→      "name": "Domains, DNS, TLS and corporate email services",
+   273→      "classification": "roadmap-capability",
+   274→      "sourcePath": [
+   275→        "packages/auth",
+   276→        "packages/database",
+   277→        "apps/admin",
+   278→        "apps/api/src/modules/admin"
+   279→      ],
+   280→      "status": "partial",
+   281→      "scope": "Verified-domain lookup exists. Add ownership challenges, TLS lifecycle and mailbox-provider integrations; do not build a mail server prematurely."
+   282→    },
+   283→    {
+   284→      "id": "deployment-environments",
+   285→      "name": "Git deployment, CI/CD, preview and staging environments",
+   286→      "classification": "roadmap-capability",
+   287→      "sourcePath": [
+   288→        "packages/deployments"
+   289→      ],
+   290→      "status": "planned",
+   291→      "scope": "Provider adapters, isolated secrets, deployments, rollback, preview and release history."
+   292→    },
+   293→    {
+   294→      "id": "backup-recovery",
+   295→      "name": "Database/object backups, migrations and disaster recovery",
+   296→      "classification": "roadmap-capability",
+   297→      "sourcePath": [
+   298→        "packages/database"
+   299→      ],
+   300→      "status": "partial",
+   301→      "scope": "Migrations exist. Add scheduled off-site backups, restore tests, migration tools and documented recovery objectives."
+   302→    },
+   303→    {
+   304→      "id": "observability-resilience",
+   305→      "name": "Uptime, telemetry, performance, incidents, failover and capacity",
+   306→      "classification": "roadmap-capability",
+   307→      "sourcePath": [
+   308→        "packages/observability",
+   309→        "packages/resilience"
+   310→      ],
+   311→      "status": "planned",
+   312→      "scope": "OpenTelemetry instrumentation, health checks, SLOs, alerts, incident response, restore/failover drills."
+   313→    },
+   314→    {
+   315→      "id": "security-operations",
+   316→      "name": "Security scanning, vulnerability response and access reviews",
+   317→      "classification": "roadmap-capability",
+   318→      "sourcePath": [
+   319→        "packages/security-ops"
+   320→      ],
+   321→      "status": "planned",
+   322→      "scope": "Dependency and secret scanning, security headers, rate limits, incident records and access reviews."
+   323→    },
+   324→    {
+   325→      "id": "support-maintenance",
+   326→      "name": "Support desk, maintenance plans, updates and SLA handling",
+   327→      "classification": "roadmap-capability",
+   328→      "sourcePath": [
+   329→        "packages/support"
+   330→      ],
+   331→      "status": "planned",
+   332→      "scope": "Tickets, service queues, scheduled maintenance, priority handling, incident communication and SLA evidence."
+   333→    },
+   334→    {
+   335→      "id": "sales-project-delivery",
+   336→      "name": "Commercial catalogue, quotes, discovery, project delivery and change requests",
+   337→      "classification": "roadmap-capability",
+   338→      "sourcePath": [
+   339→        "packages/sales",
+   340→        "packages/projects"
+   341→      ],
+   342→      "status": "planned",
+   343→      "scope": "Separate sales/service workflows from runtime tenant products; pricing remains in the commercial source of truth."
+   344→    },
+   345→    {
+   346→      "id": "analytics",
+   347→      "name": "Privacy-aware product and website analytics",
+   348→      "classification": "module",
+   349→      "sourcePath": [
+   350→        "packages/analytics",
+   351→        "apps/api/src/modules/analytics"
+   352→      ],
+   353→      "status": "implemented",
+   354→      "scope": "Privacy-aware tenant analytics ingest (with PII sanitization and retention policies), aggregated KPI summaries, CSV/JSON export, tenant policy controls and scheduled expiry cleanup."
+   355→    },
+   356→    {
+   357→      "id": "solution-assembler",
+   358→      "name": "Versioned vertical solution manifests",
+   359→      "classification": "roadmap-capability",
+   360→      "sourcePath": [
+   361→        "solutions"
+   362→      ],
+   363→      "status": "planned",
+   364→      "scope": "Compose shared modules, templates, roles, navigation and tenant defaults into client-ready solution packs."
+   365→    },
+   366→    {
+   367→      "id": "notifications",
+   368→      "name": "Transactional email, SMS and delivery outbox",
+   369→      "classification": "module",
+   370→      "sourcePath": [
+   371→        "packages/notifications"
+   372→      ],
+   373→      "status": "implemented",
+   374→      "scope": "Encrypted PostgreSQL outbox, durable auth callback enqueue, separate enqueue/worker roles, standalone SMTP email and webhook HTTP SMS delivery adapters, queue health metrics and expired delivery payload scrubbing."
+   375→    },
+   376→    {
+   377→      "id": "audit",
+   378→      "name": "Append-only security and business audit trail",
+   379→      "classification": "module",
+   380→      "sourcePath": [
+   381→        "packages/audit",
+   382→        "apps/api/src/modules/admin",
+   383→        "apps/admin/components/audit-panel.tsx"
+   384→      ],
+   385→      "status": "implemented",
+   386→      "scope": "Append-only actor/action/resource audit event contract, PostgreSQL writer, permissioned tenant & platform audit reader, CSV/JSON export and admin filter UI."
+   387→    },
+   388→    {
+   389→      "id": "church-ministry",
+   390→      "name": "Church and ministry public content and operations",
+   391→      "classification": "module",
+   392→      "sourcePath": [
+   393→        "packages/church-ministry-domain",
+   394→        "apps/api/src/modules/church",
+   395→        "apps/storefront/app",
+   396→        "packages/database",
+   397→        "packages/church-management"
+   398→      ],
+   399→      "status": "implemented",
+   400→      "scope": "Tenant-scoped public site profile, sermons (CRUD), events (CRUD), registrations, campaigns, donation records with admin reconciliation, prayer requests, enquiries, departments/groups/teams/inventory, HKM branches/members/attendance/transactions/visitors/SMS and member portal profile & helpdesk."
+   401→    },
+   402→    {
+   403→      "id": "education-ums",
+   404→      "name": "Institution-scoped education records",
+   405→      "classification": "module",
+   406→      "sourcePath": [
+   407→        "packages/database/src/schema/education.ts",
+   408→        "apps/api/src/modules/education/data-routes.ts",
+   409→        "packages/education-ums"
+   410→      ],
+   411→      "status": "implemented",
+   412→      "scope": "Persistent multi-tenant institution-scoped admissions, student, program, course/section, enrollment, grading/appeal, finance, staff, study center, library, public credential verification and student portal workflows with forced row-level isolation."
+   413→    }
+   414→  ],
+   415→  "capabilities": [
+   416→    {
+   417→      "id": "BW-001",
+   418→      "name": "Website builder and responsive page designer",
+   419→      "group": "Website and content",
+   420→      "moduleId": "page-experience",
+   421→      "recordType": "capability"
+   422→    },
+   423→    {
+   424→      "id": "BW-002",
+   425→      "name": "Reusable website templates and section/block library",
+   426→      "group": "Website and content",
+   427→      "moduleId": "page-experience",
+   428→      "recordType": "capability"
+   429→    },
+   430→    {
+   431→      "id": "BW-003",
+   432→      "name": "Website design system and branding manager",
+   433→      "group": "Website and content",
+   434→      "moduleId": "design-system",
+   435→      "recordType": "capability"
+   436→    },
+   437→    {
+   438→      "id": "BW-004",
+   439→      "name": "Content Management System (CMS)",
+   440→      "group": "Website and content",
+   441→      "moduleId": "website-content",
+   442→      "recordType": "capability"
+   443→    },
+   444→    {
+   445→      "id": "BW-005",
+   446→      "name": "Blog, news and article management",
+   447→      "group": "Website and content",
+   448→      "moduleId": "website-content",
+   449→      "recordType": "capability"
+   450→    },
+   451→    {
+   452→      "id": "BW-006",
+   453→      "name": "Multi-author content and publishing workflow",
+   454→      "group": "Website and content",
+   455→      "moduleId": "website-content",
+   456→      "recordType": "capability"
+   457→    },
+   458→    {
+   459→      "id": "BW-007",
+   460→      "name": "Contact forms and lead-management system",
+   461→      "group": "Website and content",
+   462→      "moduleId": "forms-leads",
+   463→      "recordType": "capability"
+   464→    },
+   465→    {
+   466→      "id": "BW-008",
+   467→      "name": "Advanced multi-step forms with conditional logic and file uploads",
+   468→      "group": "Website and content",
+   469→      "moduleId": "forms-leads",
+   470→      "recordType": "capability"
+   471→    },
+   472→    {
+   473→      "id": "BW-009",
+   474→      "name": "Search and site discovery",
+   475→      "group": "Website and content",
+   476→      "moduleId": "search-seo-localization",
+   477→      "recordType": "capability"
+   478→    },
+   479→    {
+   480→      "id": "BW-010",
+   481→      "name": "SEO management and Schema.org structured data",
+   482→      "group": "Website and content",
+   483→      "moduleId": "search-seo-localization",
+   484→      "recordType": "capability"
+   485→    },
+   486→    {
+   487→      "id": "BW-011",
+   488→      "name": "Website analytics and GA4 integration",
+   489→      "group": "Website and content",
+   490→      "moduleId": "analytics",
+   491→      "recordType": "capability"
+   492→    },
+   493→    {
+   494→      "id": "BW-012",
+   495→      "name": "Newsletter and subscriber management",
+   496→      "group": "Website and content",
+   497→      "moduleId": "marketing-communications",
+   498→      "recordType": "capability"
+   499→    },
+   500→    {
+   501→      "id": "BW-013",
+   502→      "name": "Multilingual website and content management",
+   503→      "group": "Website and content",
+   504→      "moduleId": "search-seo-localization",
+   505→      "recordType": "capability"
+   506→    },
+   507→    {
+   508→      "id": "BW-014",
+   509→      "name": "WhatsApp chat and contact integration",
+   510→      "group": "Website and content",
+   511→      "moduleId": "marketing-communications",
+   512→      "recordType": "provider-adapter"
+   513→    },
+   514→    {
+   515→      "id": "BW-015",
+   516→      "name": "Google Maps and location integration",
+   517→      "group": "Website and content",
+   518→      "moduleId": "integration-hub",
+   519→      "recordType": "provider-adapter"
+   520→    },
+   521→    {
+   522→      "id": "BW-016",
+   523→      "name": "Document download and resource library",
+   524→      "group": "Website and content",
+   525→      "moduleId": "document-management",
+   526→      "recordType": "capability"
+   527→    },
+   528→    {
+   529→      "id": "BW-017",
+   530→      "name": "Product catalogue and category management",
+   531→      "group": "Ecommerce",
+   532→      "moduleId": "commerce",
+   533→      "recordType": "capability"
+   534→    },
+   535→    {
+   536→      "id": "BW-018",
+   537→      "name": "Product variants and attributes",
+   538→      "group": "Ecommerce",
+   539→      "moduleId": "commerce",
+   540→      "recordType": "capability"
+   541→    },
+   542→    {
+   543→      "id": "BW-019",
+   544→      "name": "Product filtering and search",
+   545→      "group": "Ecommerce",
+   546→      "moduleId": "search-seo-localization",
+   547→      "recordType": "capability"
+   548→    },
+   549→    {
+   550→      "id": "BW-020",
+   551→      "name": "Shopping cart",
+   552→      "group": "Ecommerce",
+   553→      "moduleId": "commerce",
+   554→      "recordType": "capability"
+   555→    },
+   556→    {
+   557→      "id": "BW-021",
+   558→      "name": "Mobile-friendly checkout",
+   559→      "group": "Ecommerce",
+   560→      "moduleId": "commerce",
+   561→      "recordType": "capability"
+   562→    },
+   563→    {
+   564→      "id": "BW-022",
+   565→      "name": "Payment gateway integration framework",
+   566→      "group": "Ecommerce",
+   567→      "moduleId": "payments",
+   568→      "recordType": "capability"
+   569→    },
+   570→    {
+   571→      "id": "BW-023",
+   572→      "name": "M-Pesa STK Push integration",
+   573→      "group": "Ecommerce",
+   574→      "moduleId": "payments",
+   575→      "recordType": "provider-adapter"
+   576→    },
+   577→    {
+   578→      "id": "BW-024",
+   579→      "name": "Card payment integration",
+   580→      "group": "Ecommerce",
+   581→      "moduleId": "payments",
+   582→      "recordType": "provider-adapter"
+   583→    },
+   584→    {
+   585→      "id": "BW-025",
+   586→      "name": "PayPal integration",
+   587→      "group": "Ecommerce",
+   588→      "moduleId": "payments",
+   589→      "recordType": "provider-adapter"
+   590→    },
+   591→    {
+   592→      "id": "BW-026",
+   593→      "name": "Order management and notifications",
+   594→      "group": "Ecommerce",
+   595→      "moduleId": "commerce",
+   596→      "recordType": "capability"
+   597→    },
+   598→    {
+   599→      "id": "BW-027",
+   600→      "name": "Inventory management and stock alerts",
+   601→      "group": "Ecommerce",
+   602→      "moduleId": "inventory-pricing",
+   603→      "recordType": "capability"
+   604→    },
+   605→    {
+   606→      "id": "BW-028",
+   607→      "name": "Coupon and discount management",
+   608→      "group": "Ecommerce",
+   609→      "moduleId": "inventory-pricing",
+   610→      "recordType": "capability"
+   611→    },
+   612→    {
+   613→      "id": "BW-029",
+   614→      "name": "Dynamic shipping and delivery calculation",
+   615→      "group": "Ecommerce",
+   616→      "moduleId": "fulfilment",
+   617→      "recordType": "capability"
+   618→    },
+   619→    {
+   620→      "id": "BW-030",
+   621→      "name": "Courier and logistics integration",
+   622→      "group": "Ecommerce",
+   623→      "moduleId": "fulfilment",
+   624→      "recordType": "provider-adapter"
+   625→    },
+   626→    {
+   627→      "id": "BW-031",
+   628→      "name": "Abandoned cart recovery",
+   629→      "group": "Ecommerce",
+   630→      "moduleId": "commerce",
+   631→      "recordType": "capability"
+   632→    },
+   633→    {
+   634→      "id": "BW-032",
+   635→      "name": "Multi-currency commerce",
+   636→      "group": "Ecommerce",
+   637→      "moduleId": "commerce",
+   638→      "recordType": "capability"
+   639→    },
+   640→    {
+   641→      "id": "BW-033",
+   642→      "name": "B2B commerce and marketplace functionality",
+   643→      "group": "Ecommerce",
+   644→      "moduleId": "commerce",
+   645→      "recordType": "capability"
+   646→    },
+   647→    {
+   648→      "id": "BW-034",
+   649→      "name": "Recurring payments and subscription commerce",
+   650→      "group": "Ecommerce",
+   651→      "moduleId": "subscriptions-billing",
+   652→      "recordType": "capability"
+   653→    },
+   654→    {
+   655→      "id": "BW-035",
+   656→      "name": "Accounting and ERP integration",
+   657→      "group": "Ecommerce",
+   658→      "moduleId": "integration-hub",
+   659→      "recordType": "provider-adapter"
+   660→    },
+   661→    {
+   662→      "id": "BW-036",
+   663→      "name": "Client portal and customer self-service dashboard",
+   664→      "group": "Business systems and portals",
+   665→      "moduleId": "client-portals",
+   666→      "recordType": "capability"
+   667→    },
+   668→    {
+   669→      "id": "BW-037",
+   670→      "name": "Booking and appointment management",
+   671→      "group": "Business systems and portals",
+   672→      "moduleId": "booking",
+   673→      "recordType": "capability"
+   674→    },
+   675→    {
+   676→      "id": "BW-038",
+   677→      "name": "Document vault and secure file management",
+   678→      "group": "Business systems and portals",
+   679→      "moduleId": "document-management",
+   680→      "recordType": "capability"
+   681→    },
+   682→    {
+   683→      "id": "BW-039",
+   684→      "name": "Multi-tenant application framework",
+   685→      "group": "Business systems and portals",
+   686→      "moduleId": "tenant-control-plane",
+   687→      "recordType": "platform-foundation"
+   688→    },
+   689→    {
+   690→      "id": "BW-040",
+   691→      "name": "Role-based access control and permissions",
+   692→      "group": "Business systems and portals",
+   693→      "moduleId": "platform-identity",
+   694→      "recordType": "platform-foundation"
+   695→    },
+   696→    {
+   697→      "id": "BW-041",
+   698→      "name": "Subscription and recurring billing management",
+   699→      "group": "Business systems and portals",
+   700→      "moduleId": "subscriptions-billing",
+   701→      "recordType": "capability"
+   702→    },
+   703→    {
+   704→      "id": "BW-042",
+   705→      "name": "API gateway and third-party integration framework",
+   706→      "group": "Business systems and portals",
+   707→      "moduleId": "integration-hub",
+   708→      "recordType": "capability"
+   709→    },
+   710→    {
+   711→      "id": "BW-043",
+   712→      "name": "Webhook management and synchronization",
+   713→      "group": "Business systems and portals",
+   714→      "moduleId": "integration-hub",
+   715→      "recordType": "capability"
+   716→    },
+   717→    {
+   718→      "id": "BW-044",
+   719→      "name": "Institutional management system",
+   720→      "group": "Business systems and portals",
+   721→      "moduleId": "education",
+   722→      "recordType": "solution-capability"
+   723→    },
+   724→    {
+   725→      "id": "BW-045",
+   726→      "name": "Church and ministry management system",
+   727→      "group": "Business systems and portals",
+   728→      "moduleId": "ministry",
+   729→      "recordType": "solution-capability"
+   730→    },
+   731→    {
+   732→      "id": "BW-046",
+   733→      "name": "School management system",
+   734→      "group": "Business systems and portals",
+   735→      "moduleId": "education",
+   736→      "recordType": "solution-capability"
+   737→    },
+   738→    {
+   739→      "id": "BW-047",
+   740→      "name": "Clinic management system",
+   741→      "group": "Business systems and portals",
+   742→      "moduleId": "healthcare",
+   743→      "recordType": "solution-capability"
+   744→    },
+   745→    {
+   746→      "id": "BW-048",
+   747→      "name": "Learning Management System (LMS)",
+   748→      "group": "Business systems and portals",
+   749→      "moduleId": "education",
+   750→      "recordType": "capability"
+   751→    },
+   752→    {
+   753→      "id": "BW-049",
+   754→      "name": "Student admissions and enrolment",
+   755→      "group": "Business systems and portals",
+   756→      "moduleId": "education",
+   757→      "recordType": "capability"
+   758→    },
+   759→    {
+   760→      "id": "BW-050",
+   761→      "name": "Course and lesson management",
+   762→      "group": "Business systems and portals",
+   763→      "moduleId": "education",
+   764→      "recordType": "capability"
+   765→    },
+   766→    {
+   767→      "id": "BW-051",
+   768→      "name": "Grading and assessment management",
+   769→      "group": "Business systems and portals",
+   770→      "moduleId": "education",
+   771→      "recordType": "capability"
+   772→    },
+   773→    {
+   774→      "id": "BW-052",
+   775→      "name": "Online quizzes and examinations",
+   776→      "group": "Business systems and portals",
+   777→      "moduleId": "education",
+   778→      "recordType": "capability"
+   779→    },
+   780→    {
+   781→      "id": "BW-053",
+   782→      "name": "Automated certificate generation",
+   783→      "group": "Business systems and portals",
+   784→      "moduleId": "document-management",
+   785→      "recordType": "capability"
+   786→    },
+   787→    {
+   788→      "id": "BW-054",
+   789→      "name": "Enterprise resource planning (ERP)",
+   790→      "group": "Business systems and portals",
+   791→      "moduleId": "erp-supply-chain",
+   792→      "recordType": "capability"
+   793→    },
+   794→    {
+   795→      "id": "BW-055",
+   796→      "name": "Supply-chain management and portals",
+   797→      "group": "Business systems and portals",
+   798→      "moduleId": "erp-supply-chain",
+   799→      "recordType": "capability"
+   800→    },
+   801→    {
+   802→      "id": "BW-056",
+   803→      "name": "Financial transaction and billing platform",
+   804→      "group": "Business systems and portals",
+   805→      "moduleId": "erp-supply-chain",
+   806→      "recordType": "capability"
+   807→    },
+   808→    {
+   809→      "id": "BW-057",
+   810→      "name": "Managed hosting control panel",
+   811→      "group": "Hosting and infrastructure",
+   812→      "moduleId": "hosting-control-plane",
+   813→      "recordType": "capability"
+   814→    },
+   815→    {
+   816→      "id": "BW-058",
+   817→      "name": "Client hosting and resource provisioning",
+   818→      "group": "Hosting and infrastructure",
+   819→      "moduleId": "hosting-control-plane",
+   820→      "recordType": "capability"
+   821→    },
+   822→    {
+   823→      "id": "BW-059",
+   824→      "name": "Container and server resource management",
+   825→      "group": "Hosting and infrastructure",
+   826→      "moduleId": "hosting-control-plane",
+   827→      "recordType": "capability"
+   828→    },
+   829→    {
+   830→      "id": "BW-060",
+   831→      "name": "Domain and DNS management",
+   832→      "group": "Hosting and infrastructure",
+   833→      "moduleId": "domains-email",
+   834→      "recordType": "capability"
+   835→    },
+   836→    {
+   837→      "id": "BW-061",
+   838→      "name": "SSL certificate management",
+   839→      "group": "Hosting and infrastructure",
+   840→      "moduleId": "domains-email",
+   841→      "recordType": "capability"
+   842→    },
+   843→    {
+   844→      "id": "BW-062",
+   845→      "name": "CDN and performance delivery integration",
+   846→      "group": "Hosting and infrastructure",
+   847→      "moduleId": "hosting-control-plane",
+   848→      "recordType": "capability"
+   849→    },
+   850→    {
+   851→      "id": "BW-063",
+   852→      "name": "Corporate email hosting and forwarding",
+   853→      "group": "Hosting and infrastructure",
+   854→      "moduleId": "domains-email",
+   855→      "recordType": "capability"
+   856→    },
+   857→    {
+   858→      "id": "BW-064",
+   859→      "name": "Database provisioning and management",
+   860→      "group": "Hosting and infrastructure",
+   861→      "moduleId": "backup-recovery",
+   862→      "recordType": "capability"
+   863→    },
+   864→    {
+   865→      "id": "BW-065",
+   866→      "name": "Redis caching management",
+   867→      "group": "Hosting and infrastructure",
+   868→      "moduleId": "hosting-control-plane",
+   869→      "recordType": "capability"
+   870→    },
+   871→    {
+   872→      "id": "BW-066",
+   873→      "name": "Staging and development environments",
+   874→      "group": "Hosting and infrastructure",
+   875→      "moduleId": "deployment-environments",
+   876→      "recordType": "capability"
+   877→    },
+   878→    {
+   879→      "id": "BW-067",
+   880→      "name": "Git-based deployment management",
+   881→      "group": "Hosting and infrastructure",
+   882→      "moduleId": "deployment-environments",
+   883→      "recordType": "capability"
+   884→    },
+   885→    {
+   886→      "id": "BW-068",
+   887→      "name": "Automated CI/CD pipelines",
+   888→      "group": "Hosting and infrastructure",
+   889→      "moduleId": "deployment-environments",
+   890→      "recordType": "capability"
+   891→    },
+   892→    {
+   893→      "id": "BW-069",
+   894→      "name": "Automated backup and restore system",
+   895→      "group": "Hosting and infrastructure",
+   896→      "moduleId": "backup-recovery",
+   897→      "recordType": "capability"
+   898→    },
+   899→    {
+   900→      "id": "BW-070",
+   901→      "name": "Database and file migration tools",
+   902→      "group": "Hosting and infrastructure",
+   903→      "moduleId": "backup-recovery",
+   904→      "recordType": "capability"
+   905→    },
+   906→    {
+   907→      "id": "BW-071",
+   908→      "name": "Hosting usage and resource monitoring",
+   909→      "group": "Hosting and infrastructure",
+   910→      "moduleId": "observability-resilience",
+   911→      "recordType": "capability"
+   912→    },
+   913→    {
+   914→      "id": "BW-072",
+   915→      "name": "Managed cloud cluster management",
+   916→      "group": "Hosting and infrastructure",
+   917→      "moduleId": "hosting-control-plane",
+   918→      "recordType": "capability"
+   919→    },
+   920→    {
+   921→      "id": "BW-073",
+   922→      "name": "Website maintenance and update management",
+   923→      "group": "Care, security and support",
+   924→      "moduleId": "support-maintenance",
+   925→      "recordType": "capability"
+   926→    },
+   927→    {
+   928→      "id": "BW-074",
+   929→      "name": "CMS and plugin update automation",
+   930→      "group": "Care, security and support",
+   931→      "moduleId": "support-maintenance",
+   932→      "recordType": "capability"
+   933→    },
+   934→    {
+   935→      "id": "BW-075",
+   936→      "name": "Backup scheduling and recovery",
+   937→      "group": "Care, security and support",
+   938→      "moduleId": "backup-recovery",
+   939→      "recordType": "capability"
+   940→    },
+   941→    {
+   942→      "id": "BW-076",
+   943→      "name": "Uptime monitoring",
+   944→      "group": "Care, security and support",
+   945→      "moduleId": "observability-resilience",
+   946→      "recordType": "capability"
+   947→    },
+   948→    {
+   949→      "id": "BW-077",
+   950→      "name": "Security scanning and vulnerability monitoring",
+   951→      "group": "Care, security and support",
+   952→      "moduleId": "security-operations",
+   953→      "recordType": "capability"
+   954→    },
+   955→    {
+   956→      "id": "BW-078",
+   957→      "name": "Performance and Core Web Vitals monitoring",
+   958→      "group": "Care, security and support",
+   959→      "moduleId": "observability-resilience",
+   960→      "recordType": "capability"
+   961→    },
+   962→    {
+   963→      "id": "BW-079",
+   964→      "name": "SEO health monitoring",
+   965→      "group": "Care, security and support",
+   966→      "moduleId": "search-seo-localization",
+   967→      "recordType": "capability"
+   968→    },
+   969→    {
+   970→      "id": "BW-080",
+   971→      "name": "Database and application health monitoring",
+   972→      "group": "Care, security and support",
+   973→      "moduleId": "observability-resilience",
+   974→      "recordType": "capability"
+   975→    },
+   976→    {
+   977→      "id": "BW-081",
+   978→      "name": "Incident management and alerting",
+   979→      "group": "Care, security and support",
+   980→      "moduleId": "observability-resilience",
+   981→      "recordType": "capability"
+   982→    },
+   983→    {
+   984→      "id": "BW-082",
+   985→      "name": "Priority support and SLA management",
+   986→      "group": "Care, security and support",
+   987→      "moduleId": "support-maintenance",
+   988→      "recordType": "capability"
+   989→    },
+   990→    {
+   991→      "id": "BW-083",
+   992→      "name": "Failover and disaster-recovery management",
+   993→      "group": "Care, security and support",
+   994→      "moduleId": "observability-resilience",
+   995→      "recordType": "capability"
+   996→    },
+   997→    {
+   998→      "id": "BW-084",
+   999→      "name": "Capacity and high-traffic readiness monitoring",
+  1000→      "group": "Care, security and support",
+  1001→      "moduleId": "observability-resilience",
+  1002→      "recordType": "capability"
+  1003→    },
+  1004→    {
+  1005→      "id": "BW-085",
+  1006→      "name": "M-Pesa Daraja integration",
+  1007→      "group": "Provider integrations",
+  1008→      "moduleId": "payments",
+  1009→      "recordType": "provider-adapter"
+  1010→    },
+  1011→    {
+  1012→      "id": "BW-086",
+  1013→      "name": "Paystack integration",
+  1014→      "group": "Provider integrations",
+  1015→      "moduleId": "payments",
+  1016→      "recordType": "provider-adapter"
+  1017→    },
+  1018→    {
+  1019→      "id": "BW-087",
+  1020→      "name": "Stripe integration",
+  1021→      "group": "Provider integrations",
+  1022→      "moduleId": "payments",
+  1023→      "recordType": "provider-adapter"
+  1024→    },
+  1025→    {
+  1026→      "id": "BW-088",
+  1027→      "name": "PayPal integration",
+  1028→      "group": "Provider integrations",
+  1029→      "moduleId": "payments",
+  1030→      "recordType": "provider-adapter"
+  1031→    },
+  1032→    {
+  1033→      "id": "BW-089",
+  1034→      "name": "Mailchimp integration",
+  1035→      "group": "Provider integrations",
+  1036→      "moduleId": "marketing-communications",
+  1037→      "recordType": "provider-adapter"
+  1038→    },
+  1039→    {
+  1040→      "id": "BW-090",
+  1041→      "name": "Brevo integration",
+  1042→      "group": "Provider integrations",
+  1043→      "moduleId": "marketing-communications",
+  1044→      "recordType": "provider-adapter"
+  1045→    },
+  1046→    {
+  1047→      "id": "BW-091",
+  1048→      "name": "QuickBooks integration",
+  1049→      "group": "Provider integrations",
+  1050→      "moduleId": "integration-hub",
+  1051→      "recordType": "provider-adapter"
+  1052→    },
+  1053→    {
+  1054→      "id": "BW-092",
+  1055→      "name": "Xero integration",
+  1056→      "group": "Provider integrations",
+  1057→      "moduleId": "integration-hub",
+  1058→      "recordType": "provider-adapter"
+  1059→    },
+  1060→    {
+  1061→      "id": "BW-093",
+  1062→      "name": "Courier API integrations",
+  1063→      "group": "Provider integrations",
+  1064→      "moduleId": "fulfilment",
+  1065→      "recordType": "provider-adapter"
+  1066→    },
+  1067→    {
+  1068→      "id": "BW-094",
+  1069→      "name": "Custom third-party API connectors",
+  1070→      "group": "Provider integrations",
+  1071→      "moduleId": "integration-hub",
+  1072→      "recordType": "provider-adapter"
+  1073→    },
+  1074→    {
+  1075→      "id": "BW-095",
+  1076→      "name": "External CRM and SaaS synchronization",
+  1077→      "group": "Provider integrations",
+  1078→      "moduleId": "integration-hub",
+  1079→      "recordType": "provider-adapter"
+  1080→    },
+  1081→    {
+  1082→      "id": "BW-096",
+  1083→      "name": "Service and product catalogue",
+  1084→      "group": "Commercial and delivery workflows",
+  1085→      "moduleId": "sales-project-delivery",
+  1086→      "recordType": "commercial-capability"
+  1087→    },
+  1088→    {
+  1089→      "id": "BW-097",
+  1090→      "name": "Pricing and package management",
+  1091→      "group": "Commercial and delivery workflows",
+  1092→      "moduleId": "sales-project-delivery",
+  1093→      "recordType": "commercial-capability"
+  1094→    },
+  1095→    {
+  1096→      "id": "BW-098",
+  1097→      "name": "Add-on module catalogue",
+  1098→      "group": "Commercial and delivery workflows",
+  1099→      "moduleId": "module-entitlements",
+  1100→      "recordType": "commercial-capability"
+  1101→    },
+  1102→    {
+  1103→      "id": "BW-099",
+  1104→      "name": "Project quotation and estimation system",
+  1105→      "group": "Commercial and delivery workflows",
+  1106→      "moduleId": "sales-project-delivery",
+  1107→      "recordType": "commercial-capability"
+  1108→    },
+  1109→    {
+  1110→      "id": "BW-100",
+  1111→      "name": "Discovery and requirements specification workflow",
+  1112→      "group": "Commercial and delivery workflows",
+  1113→      "moduleId": "sales-project-delivery",
+  1114→      "recordType": "commercial-capability"
+  1115→    },
+  1116→    {
+  1117→      "id": "BW-101",
+  1118→      "name": "Client project tracking and delivery management",
+  1119→      "group": "Commercial and delivery workflows",
+  1120→      "moduleId": "sales-project-delivery",
+  1121→      "recordType": "commercial-capability"
+  1122→    },
+  1123→    {
+  1124→      "id": "BW-102",
+  1125→      "name": "Client revision and change-request management",
+  1126→      "group": "Commercial and delivery workflows",
+  1127→      "moduleId": "sales-project-delivery",
+  1128→      "recordType": "commercial-capability"
+  1129→    },
+  1130→    {
+  1131→      "id": "BW-103",
+  1132→      "name": "Technical support request and service management",
+  1133→      "group": "Commercial and delivery workflows",
+  1134→      "moduleId": "support-maintenance",
+  1135→      "recordType": "commercial-capability"
+  1136→    },
+  1137→    {
+  1138→      "id": "BW-104",
+  1139→      "name": "SME and business website solution",
+  1140→      "group": "Solution packs",
+  1141→      "moduleId": "solution-assembler",
+  1142→      "recordType": "solution-pack"
+  1143→    },
+  1144→    {
+  1145→      "id": "BW-105",
+  1146→      "name": "Professional services solution",
+  1147→      "group": "Solution packs",
+  1148→      "moduleId": "solution-assembler",
+  1149→      "recordType": "solution-pack"
+  1150→    },
+  1151→    {
+  1152→      "id": "BW-106",
+  1153→      "name": "Startup website and SaaS solution",
+  1154→      "group": "Solution packs",
+  1155→      "moduleId": "solution-assembler",
+  1156→      "recordType": "solution-pack"
+  1157→    },
+  1158→    {
+  1159→      "id": "BW-107",
+  1160→      "name": "Church and ministry solution",
+  1161→      "group": "Solution packs",
+  1162→      "moduleId": "solution-assembler",
+  1163→      "recordType": "solution-pack"
+  1164→    },
+  1165→    {
+  1166→      "id": "BW-108",
+  1167→      "name": "School and education solution",
+  1168→      "group": "Solution packs",
+  1169→      "moduleId": "solution-assembler",
+  1170→      "recordType": "solution-pack"
+  1171→    },
+  1172→    {
+  1173→      "id": "BW-109",
+  1174→      "name": "NGO and membership solution",
+  1175→      "group": "Solution packs",
+  1176→      "moduleId": "solution-assembler",
+  1177→      "recordType": "solution-pack"
+  1178→    },
+  1179→    {
+  1180→      "id": "BW-110",
+  1181→      "name": "Ecommerce solution",
+  1182→      "group": "Solution packs",
+  1183→      "moduleId": "solution-assembler",
+  1184→      "recordType": "solution-pack"
+  1185→    },
+  1186→    {
+  1187→      "id": "BW-111",
+  1188→      "name": "Enterprise and ERP solution",
+  1189→      "group": "Solution packs",
+  1190→      "moduleId": "solution-assembler",
+  1191→      "recordType": "solution-pack"
+  1192→    }
+  1193→  ]
+  1194→}
+  1195→

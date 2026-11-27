@@ -1,0 +1,1798 @@
+     1→import { betterAuth } from "better-auth";
+     2→import { createHash, randomBytes, randomUUID } from "node:crypto";
+     3→import { createOutboxPayloadCodec, PostgresNotificationOutbox } from "@bazion/notifications";
+     4→import { organization } from "better-auth/plugins";
+     5→import { Pool } from "pg";
+     6→import {
+     7→  generateServiceIdentityToken,
+     8→  hashServiceIdentitySecret,
+     9→  normalizeServiceIdentityScopes,
+    10→  reconcileTenantProvisioning,
+    11→  verifyServiceIdentitySecretHash,
+    12→  type ServiceIdentityRecord,
+    13→} from "@bazion/platform-identity";
+    14→import { ac, organizationRoles, parseOrganizationRoles } from "./permissions.js";
+    15→import {
+    16→  canCreateClientOrganization,
+    17→  canGrantClientOwner,
+    18→  normalizeTenantHostname,
+    19→  resolveTrustedOriginsForRequest,
+    20→} from "./security-policy.js";
+    21→import { createAfterCreateOrganizationHook } from "./organization-provisioning.js";
+    22→import { extractTenantSlugFromHost } from "./deep-links.js";
+    23→
+    24→function required(name: string): string {
+    25→  const value = process.env[name];
+    26→  if (!value) throw new Error(`Missing required authentication environment variable: ${name}`);
+    27→  return value;
+    28→}
+    29→
+    30→const nodeEnv = process.env.NODE_ENV ?? "development";
+    31→const appBaseUrl = process.env.AUTH_APP_URL ?? "http://localhost:3000";
+    32→const platformBrandName = process.env.PLATFORM_BRAND_NAME?.trim() || process.env.AUTH_APP_NAME?.trim() || "Bazion Web";
+    33→const authBrandName = platformBrandName;
+    34→const platformBaseUrl = process.env.PUBLIC_STOREFRONT_URL || appBaseUrl;
+    35→let platformLogoUrl = process.env.PLATFORM_BRAND_LOGO_URL?.trim()
+    36→  || process.env.AUTH_EMAIL_LOGO_URL?.trim()
+    37→  || "";
+    38→if (!platformLogoUrl) {
+    39→  try {
+    40→    platformLogoUrl = new URL("/brand/bazion-platform-email-logo.png", platformBaseUrl).toString();
+    41→  } catch {
+    42→    // The email renderer keeps a text brand when the public asset URL is unavailable.
+    43→  }
+    44→}
+    45→const authBrandVariables: Record<string, string | number> = {
+    46→  platformBrandName,
+    47→  platformLogoUrl,
+    48→  platformPrimaryColor: process.env.PLATFORM_BRAND_PRIMARY_COLOR?.trim() || process.env.AUTH_EMAIL_PRIMARY_COLOR?.trim() || "#0B2F75",
+    49→  platformSecondaryColor: process.env.PLATFORM_BRAND_SECONDARY_COLOR?.trim() || process.env.AUTH_EMAIL_SECONDARY_COLOR?.trim() || "#17345E",
+    50→  platformAccentColor: process.env.PLATFORM_BRAND_ACCENT_COLOR?.trim() || process.env.AUTH_EMAIL_ACCENT_COLOR?.trim() || "#EF3024",
+    51→  platformTagline: process.env.PLATFORM_BRAND_TAGLINE?.trim() || process.env.AUTH_EMAIL_TAGLINE?.trim() || "Build, Host n Grow",
+    52→  platformWebsiteUrl: platformBaseUrl,
+    53→  ...(process.env.PLATFORM_BRAND_SUPPORT_EMAIL?.trim() || process.env.AUTH_EMAIL_SUPPORT_ADDRESS?.trim()
+    54→    ? { platformSupportEmail: process.env.PLATFORM_BRAND_SUPPORT_EMAIL?.trim() || process.env.AUTH_EMAIL_SUPPORT_ADDRESS!.trim() }
+    55→    : {}),
+    56→};
+    57→const defaultTrustedOrigins = (process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? "http://localhost:3000,http://localhost:4000")
+    58→  .split(",").map((value) => value.trim()).filter(Boolean);
+    59→
+    60→export const authPool = new Pool({
+    61→  connectionString: required("AUTH_DATABASE_URL"),
+    62→  options: "-c search_path=auth",
+    63→  max: 8,
+    64→  idleTimeoutMillis: 30_000,
+    65→  connectionTimeoutMillis: 5_000,
+    66→});
+    67→
+    68→const tenantResolverPool = new Pool({
+    69→  connectionString: required("TENANT_RESOLVER_DATABASE_URL"),
+    70→  max: 4,
+    71→  idleTimeoutMillis: 30_000,
+    72→  connectionTimeoutMillis: 5_000,
+    73→});
+    74→
+    75→const tenantProvisionerPool = new Pool({
+    76→  connectionString: required("TENANT_PROVISIONER_DATABASE_URL"),
+    77→  max: 2,
+    78→  idleTimeoutMillis: 30_000,
+    79→  connectionTimeoutMillis: 5_000,
+    80→});
+    81→
+    82→const notificationEnqueuerPool = new Pool({
+    83→  connectionString: required("NOTIFICATION_ENQUEUER_DATABASE_URL"),
+    84→  max: 4,
+    85→  idleTimeoutMillis: 30_000,
+    86→  connectionTimeoutMillis: 5_000,
+    87→});
+    88→
+    89→const notificationOutbox = new PostgresNotificationOutbox(
+    90→  notificationEnqueuerPool,
+    91→  createOutboxPayloadCodec(Buffer.from(required("NOTIFICATION_ENCRYPTION_KEY"), "base64")),
+    92→);
+    93→
+    94→async function enqueueAuthEmail(
+    95→  to: string,
+    96→  subject: string | undefined,
+    97→  url: string,
+    98→  intro: string,
+    99→  event: "password-reset" | "password-reset-complete" | "email-verification" | "organization-invitation",
+   100→  eventId: string,
+   101→  extraVars?: Record<string, string | number>,
+   102→  brandOverrides?: Record<string, string | number>,
+   103→): Promise<void> {
+   104→  const eventHash = createHash("sha256").update(eventId).digest("hex");
+   105→  await notificationOutbox.enqueue({
+   106→    idempotencyKey: `auth:${event}:${eventHash}`,
+   107→    channel: "email",
+   108→    payload: {
+   109→      to,
+   110→      ...(subject ? { subject } : {}),
+   111→      template: `auth.${event}`,
+   112→      variables: { ...authBrandVariables, ...(brandOverrides ?? {}), url, intro, ...(extraVars ?? {}) },
+   113→    },
+   114→  });
+   115→}
+   116→
+   117→async function authRequestBranding(request?: Request): Promise<Record<string, string | number>> {
+   118→  if (!request) return {};
+   119→  try {
+   120→    const hostname = normalizeTenantHostname(new URL(request.url).hostname);
+   121→    if (!hostname) return {};
+   122→    const tenant = await resolvePublicTenantByHostname(hostname);
+   123→    if (!tenant) return {};
+   124→    const publicUrl = `https://${hostname}`;
+   125→    return { tenantName: tenant.name, tenantWebsiteUrl: publicUrl };
+   126→  } catch {
+   127→    return {};
+   128→  }
+   129→}
+   130→
+   131→export async function isVerifiedTenantHost(hostname: string): Promise<boolean> {
+   132→  const host = normalizeTenantHostname(hostname);
+   133→  if (!host) return false;
+   134→  const result = await tenantResolverPool.query(
+   135→    "SELECT 1 FROM public.tenant_domain_directory WHERE hostname = $1 LIMIT 1",
+   136→    [host],
+   137→  );
+   138→  if (result.rowCount === 1) return true;
+   139→  const previewSlug = extractTenantSlugFromHost(
+   140→    host,
+   141→    process.env.PUBLIC_STOREFRONT_URL,
+   142→    process.env.TENANT_PREVIEW_BASE_DOMAIN,
+   143→  );
+   144→  if (previewSlug) {
+   145→    const tenant = await resolvePublicTenantBySlug(previewSlug);
+   146→    if (tenant) return true;
+   147→  }
+   148→  return false;
+   149→}
+   150→
+   151→async function trustedOriginsForRequest(request?: Request): Promise<string[]> {
+   152→  return resolveTrustedOriginsForRequest(request, defaultTrustedOrigins, nodeEnv, isVerifiedTenantHost);
+   153→}
+   154→
+   155→export interface PlatformMember {
+   156→  userId: string;
+   157→  email: string;
+   158→  role: "platform_owner" | "platform_admin" | "platform_support";
+   159→  status: "active" | "suspended";
+   160→}
+   161→
+   162→export async function resolvePlatformMemberByEmail(email: string): Promise<PlatformMember | null> {
+   163→  const result = await tenantResolverPool.query<{
+   164→    user_id: string;
+   165→    email: string;
+   166→    role: PlatformMember["role"];
+   167→    status: PlatformMember["status"];
+   168→  }>(
+   169→    "SELECT user_id, email, role, status FROM public.platform_members WHERE lower(email) = lower($1) AND status = 'active' LIMIT 1",
+   170→    [email],
+   171→  );
+   172→  const row = result.rows[0];
+   173→  return row ? { userId: row.user_id, email: row.email, role: row.role, status: row.status } : null;
+   174→}
+   175→
+   176→export async function resolvePlatformMemberByUserId(userId: string): Promise<PlatformMember | null> {
+   177→  const result = await tenantResolverPool.query<{
+   178→    user_id: string;
+   179→    email: string;
+   180→    role: PlatformMember["role"];
+   181→    status: PlatformMember["status"];
+   182→  }>(
+   183→    "SELECT user_id, email, role, status FROM public.platform_members WHERE user_id = $1 AND status = 'active' LIMIT 1",
+   184→    [userId],
+   185→  );
+   186→  const row = result.rows[0];
+   187→  return row ? { userId: row.user_id, email: row.email, role: row.role, status: row.status } : null;
+   188→}
+   189→
+   190→async function beforeCreateOrganization({ organization: org, user }: {
+   191→  organization: { slug?: string; name?: string };
+   192→  user: { id: string; email: string; emailVerified: boolean };
+   193→}): Promise<void> {
+   194→  const slug = org.slug?.trim();
+   195→  const name = org.name?.trim();
+   196→  if (!slug || !name) throw new Error("A client organization name and slug are required.");
+   197→
+   198→  const platformMember = await resolvePlatformMemberByEmail(user.email);
+   199→  if (!canCreateClientOrganization(platformMember?.role, user.emailVerified)) {
+   200→    throw new Error("Only a verified Bazion platform administrator can create a client organization.");
+   201→  }
+   202→
+   203→  const result = await tenantProvisionerPool.query(
+   204→    `INSERT INTO public.tenants (slug, name, default_currency, status)
+   205→     VALUES ($1, $2, $3, 'provisioning')
+   206→     ON CONFLICT (slug) DO UPDATE
+   207→       SET name = EXCLUDED.name, updated_at = now()
+   208→       WHERE tenants.status = 'active' AND tenants.auth_organization_id IS NULL
+   209→     RETURNING id`,
+   210→    [slug, name, process.env.DEFAULT_TENANT_CURRENCY ?? "KES"],
+   211→  );
+   212→  if (result.rowCount !== 1) throw new Error("Could not reserve the client tenant slug.");
+   213→}
+   214→
+   215→const afterCreateOrganization = createAfterCreateOrganizationHook(
+   216→  { query: (sql, values) => tenantProvisionerPool.query(sql, values) },
+   217→  nodeEnv,
+   218→  process.env.PUBLIC_STOREFRONT_URL,
+   219→  process.env.TENANT_PREVIEW_BASE_DOMAIN,
+   220→);
+   221→
+   222→export const auth = betterAuth({
+   223→  appName: authBrandName,
+   224→  database: authPool,
+   225→  baseURL: required("BETTER_AUTH_URL"),
+   226→  secret: required("BETTER_AUTH_SECRET"),
+   227→  trustedOrigins: trustedOriginsForRequest,
+   228→  emailAndPassword: {
+   229→    enabled: true,
+   230→    minPasswordLength: 12,
+   231→    maxPasswordLength: 128,
+   232→    requireEmailVerification: process.env.AUTH_REQUIRE_EMAIL_VERIFICATION !== "false",
+   233→    revokeSessionsOnPasswordReset: true,
+   234→    resetPasswordTokenExpiresIn: 60 * 60,
+   235→    sendResetPassword: async ({ user, url, token }: { user: { email: string; name?: string }; url: string; token?: string }, request?: Request) => {
+   236→      try {
+   237→        let directUrl = url;
+   238→        try {
+   239→          const parsed = new URL(url);
+   240→          const callbackURL = parsed.searchParams.get("callbackURL");
+   241→          if (callbackURL && token) {
+   242→            const cb = new URL(callbackURL);
+   243→            // Defense-in-depth: Strictly verify origin against trusted origins whitelist and verified tenant hosts
+   244→            const trusted = await trustedOriginsForRequest();
+   245→            const isOriginTrusted = trusted.includes(cb.origin) || (await isVerifiedTenantHost(cb.hostname));
+   246→            if (isOriginTrusted) {
+   247→              cb.searchParams.set("token", token);
+   248→              directUrl = cb.toString();
+   249→            }
+   250→          }
+   251→        } catch {
+   252→          // Keep default url if parsing fails
+   253→        }
+   254→
+   255→        await enqueueAuthEmail(
+   256→          user.email,
+   257→          undefined,
+   258→          directUrl,
+   259→          "Use the secure link below to reset your password.",
+   260→          "password-reset",
+   261→          url,
+   262→          token ? { token } : undefined,
+   263→          await authRequestBranding(request),
+   264→        );
+   265→      } catch {
+   266→        // Keep the public response identical for registered and unknown addresses.
+   267→        // Do not log the account address, reset URL, or token.
+   268→        process.stderr.write("[bazion-auth] password-reset email could not be queued\n");
+   269→      }
+   270→    },
+   271→    onPasswordReset: async ({ user }, request?: Request) => {
+   272→      try {
+   273→        await enqueueAuthEmail(
+   274→          user.email,
+   275→          undefined,
+   276→          "",
+   277→          "Your password was successfully changed. If you did not make this change, contact your organization support team immediately.",
+   278→          "password-reset-complete",
+   279→          randomBytes(16).toString("hex"),
+   280→          undefined,
+   281→          await authRequestBranding(request),
+   282→        );
+   283→      } catch {
+   284→        // The password is already changed. Keep the success response while logging
+   285→        // a generic alert that does not disclose the account or reset token.
+   286→        process.stderr.write("[bazion-auth] password-reset notification could not be queued\n");
+   287→      }
+   288→    },
+   289→  },
+   290→  emailVerification: {
+   291→    sendOnSignUp: true,
+   292→    autoSignInAfterVerification: true,
+   293→    expiresIn: 60 * 60,
+   294→    sendVerificationEmail: async ({ user, url, token }: { user: { email: string; name?: string }; url: string; token?: string }, request?: Request) => {
+   295→      let directUrl = url;
+   296→      try {
+   297→        const parsed = new URL(url);
+   298→        const callbackURL = parsed.searchParams.get("callbackURL");
+   299→        if (callbackURL && token) {
+   300→          const cb = new URL(callbackURL);
+   301→          const trusted = await trustedOriginsForRequest(request);
+   302→          if (trusted.includes(cb.origin) || (await isVerifiedTenantHost(cb.hostname))) {
+   303→            cb.searchParams.set("token", token);
+   304→            directUrl = cb.toString();
+   305→          }
+   306→        }
+   307→      } catch {
+   308→        // Keep default url if parsing fails
+   309→      }
+   310→
+   311→      const branding = await authRequestBranding(request);
+   312→      const appName = typeof branding.appName === "string" ? branding.appName : authBrandName;
+   313→
+   314→      await enqueueAuthEmail(
+   315→        user.email,
+   316→        `Verify your ${appName} email`,
+   317→        directUrl,
+   318→        "Verify your email address to activate your account.",
+   319→        "email-verification",
+   320→        url,
+   321→        token ? { token } : undefined,
+   322→        branding,
+   323→      );
+   324→    },
+   325→  },
+   326→  session: {
+   327→    expiresIn: 60 * 60 * 24 * 7,
+   328→    updateAge: 60 * 60 * 12,
+   329→    freshAge: 60 * 5,
+   330→  },
+   331→  rateLimit: {
+   332→    enabled: true,
+   333→    window: 60,
+   334→    max: 100,
+   335→    customRules: {
+   336→      "/sign-in/email": { window: 60, max: 8 },
+   337→      "/sign-up/email": { window: 3600, max: 10 },
+   338→      "/request-password-reset": { window: 3600, max: 5 },
+   339→      "/reset-password": { window: 3600, max: 10 },
+   340→      "/reset-password/*": { window: 3600, max: 10 },
+   341→    },
+   342→  },
+   343→  advanced: {
+   344→    useSecureCookies: nodeEnv === "production",
+   345→  },
+   346→  plugins: [
+   347→    organization({
+   348→      ac,
+   349→      roles: organizationRoles,
+   350→      creatorRole: "admin",
+   351→      allowUserToCreateOrganization: async (user) => {
+   352→        const platformMember = await resolvePlatformMemberByEmail(user.email);
+   353→        return canCreateClientOrganization(platformMember?.role, user.emailVerified);
+   354→      },
+   355→      requireEmailVerificationOnInvitation: true,
+   356→      disableOrganizationDeletion: true,
+   357→      organizationHooks: {
+   358→        beforeCreateOrganization,
+   359→        beforeCreateInvitation: async ({ invitation, inviter }) => {
+   360→          const platformMember = await resolvePlatformMemberByUserId(inviter.id);
+   361→          if (!canGrantClientOwner(platformMember?.role, invitation.role)) {
+   362→            throw new Error("Client ownership must be assigned through the audited platform ownership transfer workflow.");
+   363→          }
+   364→        },
+   365→        beforeUpdateMemberRole: async ({ newRole, user }) => {
+   366→          const platformMember = await resolvePlatformMemberByUserId(user.id);
+   367→          if (!canGrantClientOwner(platformMember?.role, newRole)) {
+   368→            throw new Error("Client ownership must be assigned through the audited platform ownership transfer workflow.");
+   369→          }
+   370→        },
+   371→        afterCreateOrganization,
+   372→      },
+   373→      sendInvitationEmail: async (data) => {
+   374→        const invitationUrl = new URL(
+   375→          `/accept-invitation?invitationId=${encodeURIComponent(data.id)}`,
+   376→          appBaseUrl,
+   377→        ).toString();
+   378→        await enqueueAuthEmail(
+   379→          data.email,
+   380→          `Invitation to join ${data.organization.name} on Bazion Web`,
+   381→          invitationUrl,
+   382→          `${data.inviter.user.name} invited you to join ${data.organization.name}.`,
+   383→          "organization-invitation",
+   384→          data.id,
+   385→        );
+   386→      },
+   387→    }),
+   388→  ],
+   389→});
+   390→
+   391→export async function resolveTenantByOrganizationId(organizationId: string) {
+   392→  const result = await tenantResolverPool.query<{
+   393→    id: string;
+   394→    slug: string;
+   395→    name: string;
+   396→    default_currency: string;
+   397→    status: string;
+   398→  }>(
+   399→    `SELECT id, slug, name, default_currency, status
+   400→       FROM public.tenants
+   401→      WHERE auth_organization_id = $1
+   402→      LIMIT 1`,
+   403→    [organizationId],
+   404→  );
+   405→  return result.rows[0] ?? null;
+   406→}
+   407→
+   408→export async function resolvePublicTenantByHostname(hostname: string) {
+   409→  const host = normalizeTenantHostname(hostname);
+   410→  if (!host) return null;
+   411→  const result = await tenantResolverPool.query<{
+   412→    id: string;
+   413→    slug: string;
+   414→    name: string;
+   415→    default_currency: string;
+   416→  }>(
+   417→    `SELECT t.id, t.slug, t.name, t.default_currency
+   418→       FROM public.tenant_domain_directory d
+   419→       JOIN public.tenants t ON t.id = d.tenant_id
+   420→      WHERE d.hostname = $1 AND t.status = 'active'
+   421→      LIMIT 1`,
+   422→    [host],
+   423→  );
+   424→  return result.rows[0] ?? null;
+   425→}
+   426→
+   427→/**
+   428→ * Resolves both tenant identity and (when explicitly associated) the pinned
+   429→ * product installation for a verified active custom hostname. Existing
+   430→ * single-site tenant domains have installation_id = null.
+   431→ */
+   432→export async function resolvePublicTenantInstallationByHostname(hostname: string) {
+   433→  const host = normalizeTenantHostname(hostname);
+   434→  if (!host) return null;
+   435→  const result = await tenantResolverPool.query<{
+   436→    id: string;
+   437→    slug: string;
+   438→    name: string;
+   439→    default_currency: string;
+   440→    installation_id: string | null;
+   441→  }>(
+   442→    `SELECT t.id, t.slug, t.name, t.default_currency, d.installation_id::text AS installation_id
+   443→       FROM public.tenant_domain_directory d
+   444→       JOIN public.tenants t ON t.id = d.tenant_id
+   445→      WHERE d.hostname = $1 AND t.status = 'active'
+   446→      LIMIT 1`,
+   447→    [host],
+   448→  );
+   449→  return result.rows[0] ?? null;
+   450→}
+   451→
+   452→export async function resolvePublicTenantBySlug(slug: string) {
+   453→  const cleanSlug = slug.trim().toLowerCase();
+   454→  const result = await tenantResolverPool.query<{
+   455→    id: string;
+   456→    slug: string;
+   457→    name: string;
+   458→    default_currency: string;
+   459→  }>(
+   460→    `SELECT t.id, t.slug, t.name, t.default_currency
+   461→       FROM public.tenants t
+   462→      WHERE t.slug = $1 AND t.status = 'active'
+   463→      LIMIT 1`,
+   464→    [cleanSlug],
+   465→  );
+   466→  return result.rows[0] ?? null;
+   467→}
+   468→
+   469→
+   470→export interface PlatformTenantDomain {
+   471→  id: string;
+   472→  hostname: string;
+   473→  installation_id: string | null;
+   474→  status: "pending" | "active" | "disabled";
+   475→  verified_at: string | null;
+   476→  created_at: string;
+   477→  updated_at: string;
+   478→}
+   479→
+   480→export interface PlatformTenantDomainChallenge {
+   481→  domain: PlatformTenantDomain;
+   482→  challenge: { type: "TXT"; name: string; value: string };
+   483→}
+   484→
+   485→/** Lists tenant domains without exposing stored verification hashes. */
+   486→export async function listPlatformTenantDomains(tenantId: string): Promise<PlatformTenantDomain[]> {
+   487→  const result = await tenantProvisionerPool.query<PlatformTenantDomain>(
+   488→    `SELECT id, hostname, installation_id::text AS installation_id, status,
+   489→            verified_at::text AS verified_at,
+   490→            created_at::text AS created_at, updated_at::text AS updated_at
+   491→       FROM public.tenant_domains
+   492→      WHERE tenant_id = $1
+   493→      ORDER BY created_at DESC, hostname ASC`,
+   494→    [tenantId],
+   495→  );
+   496→  return result.rows;
+   497→}
+   498→
+   499→/** Creates or rotates a DNS challenge only for an inactive domain owned by this tenant. */
+   500→export async function createPlatformTenantDomain(
+   501→  tenantId: string,
+   502→  hostname: string,
+   503→  installationId: string | null = null,
+   504→): Promise<
+   505→  | { kind: "created"; value: PlatformTenantDomainChallenge }
+   506→  | { kind: "tenant_not_active" }
+   507→  | { kind: "hostname_conflict" }
+   508→> {
+   509→  const token = randomBytes(32).toString("hex");
+   510→  const tokenHash = createHash("sha256").update(token).digest("hex");
+   511→  const client = await tenantProvisionerPool.connect();
+   512→  try {
+   513→    await client.query("BEGIN");
+   514→    const tenant = await client.query<{ status: string }>(
+   515→      "SELECT status FROM public.tenants WHERE id = $1 FOR UPDATE",
+   516→      [tenantId],
+   517→    );
+   518→    if (tenant.rowCount !== 1 || tenant.rows[0]?.status !== "active") {
+   519→      await client.query("ROLLBACK");
+   520→      return { kind: "tenant_not_active" };
+   521→    }
+   522→    const result = await client.query<PlatformTenantDomain>(
+   523→      `INSERT INTO public.tenant_domains (tenant_id, hostname, installation_id, verification_token_hash, status, verified_at)
+   524→       VALUES ($1, $2, $4, $3, 'pending', NULL)
+   525→       ON CONFLICT (hostname)
+   526→       DO UPDATE SET verification_token_hash = EXCLUDED.verification_token_hash,
+   527→                     installation_id = COALESCE(EXCLUDED.installation_id, public.tenant_domains.installation_id),
+   528→                     status = 'pending', verified_at = NULL, updated_at = now()
+   529→       WHERE public.tenant_domains.tenant_id = EXCLUDED.tenant_id
+   530→         AND public.tenant_domains.status IN ('pending', 'disabled')
+   531→         AND (
+   532→           public.tenant_domains.installation_id IS NULL
+   533→           OR EXCLUDED.installation_id IS NULL
+   534→           OR public.tenant_domains.installation_id = EXCLUDED.installation_id
+   535→         )
+   536→       RETURNING id, hostname, installation_id::text AS installation_id, status,
+   537→                 verified_at::text AS verified_at,
+   538→                 created_at::text AS created_at, updated_at::text AS updated_at`,
+   539→      [tenantId, hostname, tokenHash, installationId],
+   540→    );
+   541→    const domain = result.rows[0];
+   542→    if (!domain) {
+   543→      await client.query("ROLLBACK");
+   544→      return { kind: "hostname_conflict" };
+   545→    }
+   546→    await client.query("COMMIT");
+   547→    return {
+   548→      kind: "created",
+   549→      value: {
+   550→        domain,
+   551→        challenge: {
+   552→          type: "TXT",
+   553→          name: `_bazionweb-challenge.${hostname}`,
+   554→          value: `bazionweb-verification=${token}`,
+   555→        },
+   556→      },
+   557→    };
+   558→  } catch (error) {
+   559→    await client.query("ROLLBACK").catch(() => undefined);
+   560→    throw error;
+   561→  } finally {
+   562→    client.release();
+   563→  }
+   564→}
+   565→
+   566→/** Returns the verification hash only to the API verification service. */
+   567→export async function getPlatformTenantDomainChallenge(
+   568→  tenantId: string,
+   569→  domainId: string,
+   570→): Promise<{ hostname: string; verificationTokenHash: string; status: "pending" | "active" | "disabled" } | null> {
+   571→  const result = await tenantProvisionerPool.query<{
+   572→    hostname: string;
+   573→    verification_token_hash: string | null;
+   574→    status: "pending" | "active" | "disabled";
+   575→  }>(
+   576→    `SELECT hostname, verification_token_hash, status
+   577→       FROM public.tenant_domains
+   578→      WHERE tenant_id = $1 AND id = $2
+   579→        AND status = 'pending' AND updated_at > now() - interval '7 days'
+   580→      LIMIT 1`,
+   581→    [tenantId, domainId],
+   582→  );
+   583→  const row = result.rows[0];
+   584→  if (!row || !row.verification_token_hash) return null;
+   585→  return { hostname: row.hostname, verificationTokenHash: row.verification_token_hash, status: row.status };
+   586→}
+   587→
+   588→/** Activates only the exact pending challenge checked against DNS. */
+   589→export async function activatePlatformTenantDomain(
+   590→  tenantId: string,
+   591→  domainId: string,
+   592→  verificationTokenHash: string,
+   593→): Promise<PlatformTenantDomain | null> {
+   594→  const result = await tenantProvisionerPool.query<PlatformTenantDomain>(
+   595→    `UPDATE public.tenant_domains d
+   596→        SET status = 'active', verified_at = now(), verification_token_hash = NULL, updated_at = now()
+   597→      WHERE d.tenant_id = $1 AND d.id = $2 AND d.status = 'pending'
+   598→        AND d.verification_token_hash = $3
+   599→        AND d.updated_at > now() - interval '7 days'
+   600→        AND EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = d.tenant_id AND t.status = 'active')
+   601→      RETURNING d.id, d.hostname, d.installation_id::text AS installation_id, d.status,
+   602→                d.verified_at::text AS verified_at,
+   603→                d.created_at::text AS created_at, d.updated_at::text AS updated_at`,
+   604→    [tenantId, domainId, verificationTokenHash],
+   605→  );
+   606→  return result.rows[0] ?? null;
+   607→}
+   608→
+   609→/** Disabling removes a hostname from the read-only resolver view immediately. */
+   610→export async function disablePlatformTenantDomain(
+   611→  tenantId: string,
+   612→  domainId: string,
+   613→): Promise<PlatformTenantDomain | null> {
+   614→  const result = await tenantProvisionerPool.query<PlatformTenantDomain>(
+   615→    `UPDATE public.tenant_domains
+   616→        SET status = 'disabled', verification_token_hash = NULL, updated_at = now()
+   617→      WHERE tenant_id = $1 AND id = $2 AND status <> 'disabled'
+   618→      RETURNING id, hostname, installation_id::text AS installation_id, status,
+   619→                verified_at::text AS verified_at,
+   620→                created_at::text AS created_at, updated_at::text AS updated_at`,
+   621→    [tenantId, domainId],
+   622→  );
+   623→  return result.rows[0] ?? null;
+   624→}
+   625→
+   626→
+   627→export async function closeAuthResources(): Promise<void> {
+   628→  await Promise.all([authPool.end(), tenantResolverPool.end(), tenantProvisionerPool.end(), notificationEnqueuerPool.end()]);
+   629→}
+   630→
+   631→
+   632→/** Recover stale tenant reservations only when their Better Auth organization exists. */
+   633→export async function reconcileProvisioningTenants(options: {
+   634→  staleMinutes?: number;
+   635→  limit?: number;
+   636→} = {}) {
+   637→  return reconcileTenantProvisioning({
+   638→    async findStaleProvisioningTenants(staleMinutes, limit) {
+   639→      const result = await tenantProvisionerPool.query<{
+   640→        id: string;
+   641→        slug: string;
+   642→        auth_organization_id: string | null;
+   643→      }>(
+   644→        `SELECT id, slug, auth_organization_id
+   645→           FROM public.tenants
+   646→          WHERE status = 'provisioning'
+   647→            AND created_at < now() - ($1::integer * interval '1 minute')
+   648→          ORDER BY created_at ASC
+   649→          LIMIT $2`,
+   650→        [staleMinutes, limit],
+   651→      );
+   652→      return result.rows.map((row) => ({
+   653→        id: row.id,
+   654→        slug: row.slug,
+   655→        authOrganizationId: row.auth_organization_id,
+   656→      }));
+   657→    },
+   658→    async findOrganizationsBySlugs(slugs) {
+   659→      const result = await authPool.query<{ id: string; slug: string; name: string }>(
+   660→        `SELECT id, slug, name
+   661→           FROM organization
+   662→          WHERE slug = ANY($1::text[])`,
+   663→        [slugs],
+   664→      );
+   665→      return result.rows;
+   666→    },
+   667→    async activateTenant({ tenantId, organizationId, organizationName }) {
+   668→      const result = await tenantProvisionerPool.query(
+   669→        `UPDATE public.tenants
+   670→            SET auth_organization_id = $1, name = $2, status = 'active'
+   671→          WHERE id = $3
+   672→            AND status = 'provisioning'
+   673→            AND (auth_organization_id IS NULL OR auth_organization_id = $1)`,
+   674→        [organizationId, organizationName, tenantId],
+   675→      );
+   676→      return result.rowCount === 1;
+   677→    },
+   678→  }, options);
+   679→}
+   680→
+   681→
+   682→export interface PlatformTenantRecord {
+   683→  id: string;
+   684→  slug: string;
+   685→  name: string;
+   686→  default_currency: string;
+   687→  status: "provisioning" | "active" | "suspended" | "closed";
+   688→  created_at: string;
+   689→  suspended_at: string | null;
+   690→  closed_at: string | null;
+   691→  auth_workspace_linked?: boolean;
+   692→  auth_organization_id?: string | null;
+   693→}
+   694→
+   695→/** Read-only platform directory; caller must enforce global or tenant-scoped tenant.list permission. */
+   696→export async function listPlatformTenants(input: { limit: number; offset: number; status?: string | undefined; tenantId?: string | undefined }) {
+   697→  const values: unknown[] = [];
+   698→  const predicates: string[] = [];
+   699→  if (input.tenantId) {
+   700→    values.push(input.tenantId);
+   701→    predicates.push(`id = $${values.length}`);
+   702→  }
+   703→  if (input.status) {
+   704→    values.push(input.status);
+   705→    predicates.push(`status = $${values.length}`);
+   706→  }
+   707→  const where = predicates.length ? `WHERE ${predicates.join(" AND ")}` : "";
+   708→  const pageValues = [...values, input.limit, input.offset];
+   709→  const result = await tenantResolverPool.query<PlatformTenantRecord>(
+   710→    `SELECT id, slug, name, default_currency, status, created_at, suspended_at, closed_at,
+   711→            auth_organization_id IS NOT NULL AS auth_workspace_linked
+   712→       FROM public.tenants ${where}
+   713→      ORDER BY created_at DESC, id ASC
+   714→      LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
+   715→    pageValues,
+   716→  );
+   717→  const countResult = await tenantResolverPool.query<{ total: string }>(
+   718→    `SELECT count(*)::text AS total FROM public.tenants ${where}`,
+   719→    values,
+   720→  );
+   721→  return { items: result.rows, total: Number(countResult.rows[0]?.total ?? 0), limit: input.limit, offset: input.offset };
+   722→}
+   723→
+   724→/**
+   725→ * Compare-and-set lifecycle transition. Closed tenants are terminal; no data is
+   726→ * deleted. A transition succeeds only from the expected current state.
+   727→ */
+   728→export async function transitionPlatformTenant(input: {
+   729→  tenantId: string;
+   730→  action: "suspend" | "restore" | "close";
+   731→}): Promise<PlatformTenantRecord | null> {
+   732→  const transition = {
+   733→    suspend: { from: "active", to: "suspended" },
+   734→    restore: { from: "suspended", to: "active" },
+   735→    close: { from: "suspended", to: "closed" },
+   736→  } as const;
+   737→  const selected = transition[input.action];
+   738→  const result = await tenantProvisionerPool.query<PlatformTenantRecord>(
+   739→    `UPDATE public.tenants
+   740→        SET status = $1,
+   741→            suspended_at = CASE WHEN $1 = 'suspended' THEN now() ELSE NULL END,
+   742→            closed_at = CASE WHEN $1 = 'closed' THEN now() ELSE closed_at END,
+   743→            updated_at = now()
+   744→      WHERE id = $2 AND status = $3
+   745→      RETURNING id, slug, name, default_currency, status, created_at, suspended_at, closed_at`,
+   746→    [selected.to, input.tenantId, selected.from],
+   747→  );
+   748→  return result.rows[0] ?? null;
+   749→}
+   750→
+   751→
+   752→/** Read-only detail lookup; caller must enforce tenant.read permission. */
+   753→export async function getPlatformTenant(tenantId: string): Promise<PlatformTenantRecord | null> {
+   754→  const result = await tenantResolverPool.query<PlatformTenantRecord>(
+   755→    `SELECT id, slug, name, default_currency, status, created_at, suspended_at, closed_at
+   756→       FROM public.tenants
+   757→      WHERE id = $1
+   758→      LIMIT 1`,
+   759→    [tenantId],
+   760→  );
+   761→  return result.rows[0] ?? null;
+   762→}
+   763→
+   764→
+   765→export interface PlatformTenantOwnerCandidate {
+   766→  userId: string;
+   767→  name: string;
+   768→  email: string;
+   769→  emailVerified: boolean;
+   770→  roles: string[];
+   771→}
+   772→
+   773→export async function listPlatformTenantOwnerCandidates(
+   774→  tenantId: string,
+   775→  input: { limit: number; offset: number; query?: string },
+   776→): Promise<{ currentOwners: PlatformTenantOwnerCandidate[]; candidates: PlatformTenantOwnerCandidate[]; total: number; limit: number; offset: number } | null> {
+   777→  const tenantResult = await tenantResolverPool.query<{ auth_organization_id: string | null; status: string }>(
+   778→    "SELECT auth_organization_id, status FROM public.tenants WHERE id = $1 LIMIT 1",
+   779→    [tenantId],
+   780→  );
+   781→  const tenant = tenantResult.rows[0];
+   782→  if (!tenant?.auth_organization_id || tenant.status === "closed") return null;
+   783→
+   784→  const values: unknown[] = [tenant.auth_organization_id];
+   785→  let search = "";
+   786→  if (input.query?.trim()) {
+   787→    values.push(`%${input.query.trim().replace(/[!%_]/g, "!$&")}%`);
+   788→    search = ` AND (u.name ILIKE $2 ESCAPE '!' OR u.email ILIKE $2 ESCAPE '!')`;
+   789→  }
+   790→  const pageValues = [...values, input.limit, input.offset];
+   791→  const membershipRows = await authPool.query<{
+   792→    user_id: string; name: string; email: string; email_verified: boolean; role: string;
+   793→  }>(
+   794→    `SELECT m."userId" AS user_id, u.name, u.email, u."emailVerified" AS email_verified, m.role
+   795→       FROM "member" m
+   796→       JOIN "user" u ON u.id = m."userId"
+   797→      WHERE m."organizationId" = $1${search}
+   798→      ORDER BY u.name ASC, u.email ASC, m.id ASC
+   799→      LIMIT ${pageValues.length - 1} OFFSET ${pageValues.length}`,
+   800→    pageValues,
+   801→  );
+   802→  const countResult = await authPool.query<{ total: string }>(
+   803→    `SELECT count(*)::text AS total
+   804→       FROM "member" m
+   805→       JOIN "user" u ON u.id = m."userId"
+   806→      WHERE m."organizationId" = $1${search}`,
+   807→    values,
+   808→  );
+   809→  const ownerResult = await authPool.query<{
+   810→    user_id: string; name: string; email: string; email_verified: boolean; role: string;
+   811→  }>(
+   812→    `SELECT m."userId" AS user_id, u.name, u.email, u."emailVerified" AS email_verified, m.role
+   813→       FROM "member" m
+   814→       JOIN "user" u ON u.id = m."userId"
+   815→      WHERE m."organizationId" = $1
+   816→        AND (',' || replace(m.role, ' ', '') || ',') LIKE '%,owner,%'
+   817→      ORDER BY u.name ASC, m.id ASC`,
+   818→    [tenant.auth_organization_id],
+   819→  );
+   820→  const toCandidate = (row: typeof membershipRows.rows[number]): PlatformTenantOwnerCandidate => ({
+   821→    userId: row.user_id,
+   822→    name: row.name,
+   823→    email: row.email,
+   824→    emailVerified: row.email_verified,
+   825→    roles: row.role.split(",").map((role) => role.trim()).filter(Boolean),
+   826→  });
+   827→  return {
+   828→    currentOwners: ownerResult.rows.map(toCandidate),
+   829→    candidates: membershipRows.rows.map(toCandidate),
+   830→    total: Number(countResult.rows[0]?.total ?? 0),
+   831→    limit: input.limit,
+   832→    offset: input.offset,
+   833→  };
+   834→}
+   835→
+   836→export type TenantAdminAssignmentResult =
+   837→  | { kind: "tenant_not_found" }
+   838→  | { kind: "tenant_not_active" }
+   839→  | { kind: "tenant_workspace_setup_required" }
+   840→  | { kind: "verified_account_required" }
+   841→  | { kind: "already_admin"; userId: string; email: string; organizationId: string; role: string }
+   842→  | { kind: "assigned"; userId: string; email: string; organizationId: string; role: "admin" };
+   843→
+   844→/** Called only by the audited platform-owner recovery route. */
+   845→export async function assignVerifiedTenantAdminByEmail(
+   846→  tenantId: string,
+   847→  email: string,
+   848→  platformOwnerUserId: string,
+   849→): Promise<TenantAdminAssignmentResult> {
+   850→  const tenantResult = await tenantProvisionerPool.query<{
+   851→    id: string; slug: string; name: string; auth_organization_id: string | null; status: string;
+   852→  }>(
+   853→    "SELECT id, slug, name, auth_organization_id, status FROM public.tenants WHERE id = $1 LIMIT 1",
+   854→    [tenantId],
+   855→  );
+   856→  const tenant = tenantResult.rows[0];
+   857→  if (!tenant) return { kind: "tenant_not_found" };
+   858→  if (tenant.status !== "active") return { kind: "tenant_not_active" };
+   859→
+   860→  const normalizedEmail = email.trim().toLowerCase();
+   861→  const userResult = await authPool.query<{ id: string; email: string; email_verified: boolean }>(
+   862→    'SELECT id, email, "emailVerified" AS email_verified FROM "user" WHERE lower(email) = $1 LIMIT 1',
+   863→    [normalizedEmail],
+   864→  );
+   865→  const user = userResult.rows[0];
+   866→  if (!user?.email_verified) return { kind: "verified_account_required" };
+   867→
+   868→  let organizationId = tenant.auth_organization_id;
+   869→  if (organizationId) {
+   870→    const organizationResult = await authPool.query<{ id: string }>(
+   871→      'SELECT id FROM "organization" WHERE id = $1 LIMIT 1',
+   872→      [organizationId],
+   873→    );
+   874→    if (!organizationResult.rows[0]) return { kind: "tenant_workspace_setup_required" };
+   875→  } else {
+   876→    const organizationsBySlug = await authPool.query<{ id: string }>(
+   877→      'SELECT id FROM "organization" WHERE slug = $1 LIMIT 2',
+   878→      [tenant.slug],
+   879→    );
+   880→    if (organizationsBySlug.rows.length > 1) return { kind: "tenant_workspace_setup_required" };
+   881→    let organization = organizationsBySlug.rows[0];
+   882→
+   883→    if (!organization) {
+   884→      try {
+   885→        await auth.api.createOrganization({
+   886→          body: { name: tenant.name, slug: tenant.slug, userId: platformOwnerUserId },
+   887→        });
+   888→      } catch (error) {
+   889→        // Another owner request may have created the same organization first.
+   890→        // Re-read by the exact tenant slug and continue only if it now exists.
+   891→        const concurrentResult = await authPool.query<{ id: string }>(
+   892→          'SELECT id FROM "organization" WHERE slug = $1 LIMIT 2',
+   893→          [tenant.slug],
+   894→        );
+   895→        if (concurrentResult.rows.length !== 1) throw error;
+   896→        organization = concurrentResult.rows[0];
+   897→      }
+   898→      if (!organization) {
+   899→        const createdResult = await authPool.query<{ id: string }>(
+   900→          'SELECT id FROM "organization" WHERE slug = $1 LIMIT 2',
+   901→          [tenant.slug],
+   902→        );
+   903→        if (createdResult.rows.length !== 1) return { kind: "tenant_workspace_setup_required" };
+   904→        organization = createdResult.rows[0];
+   905→      }
+   906→    }
+   907→    if (!organization) return { kind: "tenant_workspace_setup_required" };
+   908→    const organizationIdCandidate = organization.id;
+   909→
+   910→    const existingTenantLink = await tenantProvisionerPool.query<{ id: string }>(
+   911→      "SELECT id FROM public.tenants WHERE auth_organization_id = $1 AND id <> $2 LIMIT 1",
+   912→      [organizationIdCandidate, tenant.id],
+   913→    );
+   914→    if (existingTenantLink.rows[0]) return { kind: "tenant_workspace_setup_required" };
+   915→
+   916→    const linkedTenant = await tenantProvisionerPool.query(
+   917→      `UPDATE public.tenants
+   918→          SET auth_organization_id = $1, status = 'active', updated_at = now()
+   919→        WHERE id = $2 AND status = 'active' AND auth_organization_id IS NULL
+   920→        RETURNING id`,
+   921→      [organizationIdCandidate, tenant.id],
+   922→    );
+   923→    if (linkedTenant.rowCount !== 1) {
+   924→      const currentTenantResult = await tenantProvisionerPool.query<{ auth_organization_id: string | null; status: string }>(
+   925→        "SELECT auth_organization_id, status FROM public.tenants WHERE id = $1 LIMIT 1",
+   926→        [tenant.id],
+   927→      );
+   928→      const currentTenant = currentTenantResult.rows[0];
+   929→      if (currentTenant?.status !== "active") return { kind: "tenant_not_active" };
+   930→      if (currentTenant?.auth_organization_id !== organizationIdCandidate) return { kind: "tenant_workspace_setup_required" };
+   931→    }
+   932→    organizationId = organizationIdCandidate;
+   933→  }
+   934→
+   935→  const existingMemberResult = await authPool.query<{ id: string; role: string }>(
+   936→    'SELECT id, role FROM "member" WHERE "organizationId" = $1 AND "userId" = $2 LIMIT 1',
+   937→    [organizationId, user.id],
+   938→  );
+   939→  const existingMember = existingMemberResult.rows[0];
+   940→  if (existingMember) {
+   941→    const roles = parseOrganizationRoles(existingMember.role);
+   942→    if (roles.includes("admin") || roles.includes("owner")) {
+   943→      return {
+   944→        kind: "already_admin",
+   945→        userId: user.id,
+   946→        email: user.email,
+   947→        organizationId,
+   948→        role: existingMember.role,
+   949→      };
+   950→    }
+   951→    const client = await authPool.connect();
+   952→    try {
+   953→      await client.query("BEGIN");
+   954→      const lockedMember = await client.query<{ id: string; role: string }>(
+   955→        'SELECT id, role FROM "member" WHERE "organizationId" = $1 AND "userId" = $2 FOR UPDATE',
+   956→        [organizationId, user.id],
+   957→      );
+   958→      const current = lockedMember.rows[0];
+   959→      if (!current) {
+   960→        await client.query("ROLLBACK");
+   961→        return { kind: "verified_account_required" };
+   962→      }
+   963→      const updatedRoles = parseOrganizationRoles(current.role);
+   964→      if (!updatedRoles.includes("admin")) updatedRoles.push("admin");
+   965→      await client.query('UPDATE "member" SET role = $1 WHERE id = $2', [updatedRoles.join(","), current.id]);
+   966→      await client.query("COMMIT");
+   967→      return {
+   968→        kind: "assigned",
+   969→        userId: user.id,
+   970→        email: user.email,
+   971→        organizationId,
+   972→        role: "admin",
+   973→      };
+   974→    } catch (error) {
+   975→      await client.query("ROLLBACK").catch(() => undefined);
+   976→      throw error;
+   977→    } finally {
+   978→      client.release();
+   979→    }
+   980→  }
+   981→
+   982→  await auth.api.addMember({
+   983→    body: { organizationId, userId: user.id, role: "admin" },
+   984→  });
+   985→  return {
+   986→    kind: "assigned",
+   987→    userId: user.id,
+   988→    email: user.email,
+   989→    organizationId,
+   990→    role: "admin",
+   991→  };
+   992→}
+   993→
+   994→export interface PlatformTenantModuleEntitlement {
+   995→  module_id: string;
+   996→  enabled: boolean;
+   997→  updated_at: string;
+   998→  updated_by: string;
+   999→}
+  1000→
+  1001→export async function getPlatformTenantModuleEntitlements(tenantId: string): Promise<PlatformTenantModuleEntitlement[]> {
+  1002→  const result = await tenantResolverPool.query<PlatformTenantModuleEntitlement>(
+  1003→    `SELECT module_id, enabled, updated_at, updated_by
+  1004→       FROM public.tenant_module_entitlements
+  1005→      WHERE tenant_id = $1
+  1006→      ORDER BY module_id ASC`,
+  1007→    [tenantId],
+  1008→  );
+  1009→  return result.rows;
+  1010→}
+  1011→
+  1012→export async function updatePlatformTenantModuleEntitlement(input: {
+  1013→  tenantId: string;
+  1014→  moduleId: string;
+  1015→  enabled: boolean;
+  1016→  actorUserId: string;
+  1017→}): Promise<PlatformTenantModuleEntitlement | null> {
+  1018→  const client = await tenantProvisionerPool.connect();
+  1019→  try {
+  1020→    await client.query("BEGIN");
+  1021→    const tenant = await client.query<{ id: string; status: string }>(
+  1022→      "SELECT id, status FROM public.tenants WHERE id = $1 FOR UPDATE",
+  1023→      [input.tenantId],
+  1024→    );
+  1025→    if (tenant.rowCount !== 1 || tenant.rows[0]?.status === "closed") {
+  1026→      await client.query("ROLLBACK");
+  1027→      return null;
+  1028→    }
+  1029→    const result = await client.query<PlatformTenantModuleEntitlement>(
+  1030→      `INSERT INTO public.tenant_module_entitlements (tenant_id, module_id, enabled, updated_by)
+  1031→       VALUES ($1, $2, $3, $4)
+  1032→       ON CONFLICT (tenant_id, module_id)
+  1033→       DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now()
+  1034→       RETURNING module_id, enabled, updated_at, updated_by`,
+  1035→      [input.tenantId, input.moduleId, input.enabled, input.actorUserId],
+  1036→    );
+  1037→    await client.query("COMMIT");
+  1038→    return result.rows[0] ?? null;
+  1039→  } catch (error) {
+  1040→    await client.query("ROLLBACK").catch(() => undefined);
+  1041→    throw error;
+  1042→  } finally {
+  1043→    client.release();
+  1044→  }
+  1045→}
+  1046→
+  1047→/** Applies a package's required module entitlements as one recoverable database transaction. */
+  1048→export async function updatePlatformTenantModuleEntitlements(input: {
+  1049→  tenantId: string;
+  1050→  moduleIds: readonly string[];
+  1051→  enabled: boolean;
+  1052→  actorUserId: string;
+  1053→}): Promise<PlatformTenantModuleEntitlement[]> {
+  1054→  const moduleIds = [...new Set(input.moduleIds.map((moduleId) => moduleId.trim()).filter(Boolean))];
+  1055→  if (moduleIds.length === 0) return [];
+  1056→  if (moduleIds.length > 100 || moduleIds.some((moduleId) => moduleId.length > 120)) {
+  1057→    throw new Error("Tenant module entitlement batch is invalid.");
+  1058→  }
+  1059→
+  1060→  const client = await tenantProvisionerPool.connect();
+  1061→  try {
+  1062→    await client.query("BEGIN");
+  1063→    const tenant = await client.query<{ id: string; status: string }>(
+  1064→      "SELECT id, status FROM public.tenants WHERE id = $1 FOR UPDATE",
+  1065→      [input.tenantId],
+  1066→    );
+  1067→    if (tenant.rowCount !== 1 || tenant.rows[0]?.status === "closed") {
+  1068→      throw Object.assign(new Error("Tenant is unavailable for module provisioning."), {
+  1069→        code: "TENANT_NOT_AVAILABLE",
+  1070→      });
+  1071→    }
+  1072→
+  1073→    const result = await client.query<PlatformTenantModuleEntitlement>(
+  1074→      `INSERT INTO public.tenant_module_entitlements (tenant_id, module_id, enabled, updated_by)
+  1075→       SELECT $1, module_id, $3, $4
+  1076→         FROM unnest($2::text[]) AS requested(module_id)
+  1077→       ON CONFLICT (tenant_id, module_id)
+  1078→       DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now()
+  1079→       RETURNING module_id, enabled, updated_at, updated_by`,
+  1080→      [input.tenantId, moduleIds, input.enabled, input.actorUserId],
+  1081→    );
+  1082→    if (result.rowCount !== moduleIds.length) {
+  1083→      throw new Error("Tenant module entitlement batch did not update every requested module.");
+  1084→    }
+  1085→    await client.query("COMMIT");
+  1086→    return result.rows;
+  1087→  } catch (error) {
+  1088→    await client.query("ROLLBACK").catch(() => undefined);
+  1089→    throw error;
+  1090→  } finally {
+  1091→    client.release();
+  1092→  }
+  1093→}
+  1094→
+  1095→export interface PlatformTenantSettings {
+  1096→  settings: {
+  1097→    locale: string;
+  1098→    timeZone: string;
+  1099→    defaultCurrency: "KES" | "USD" | "EUR" | "GBP";
+  1100→    brandName: string;
+  1101→    primaryColor: string;
+  1102→    supportEmail: string;
+  1103→  };
+  1104→  version: number;
+  1105→  updatedAt: string | null;
+  1106→}
+  1107→
+  1108→const defaultPlatformTenantSettings = {
+  1109→  locale: "en-KE",
+  1110→  timeZone: "Africa/Nairobi",
+  1111→  defaultCurrency: "KES" as const,
+  1112→  brandName: "",
+  1113→  primaryColor: "#236b4c",
+  1114→  supportEmail: "",
+  1115→};
+  1116→
+  1117→export async function getPlatformTenantSettings(tenantId: string): Promise<PlatformTenantSettings | null> {
+  1118→  const tenant = await tenantResolverPool.query<{ id: string; default_currency: "KES" | "USD" | "EUR" | "GBP" }>(
+  1119→    "SELECT id, default_currency FROM public.tenants WHERE id = $1 LIMIT 1",
+  1120→    [tenantId],
+  1121→  );
+  1122→  if (tenant.rowCount !== 1) return null;
+  1123→  const result = await tenantResolverPool.query<{
+  1124→    settings: Partial<PlatformTenantSettings["settings"]>;
+  1125→    version: number;
+  1126→    updated_at: Date | null;
+  1127→  }>(
+  1128→    "SELECT settings, version, updated_at FROM public.tenant_platform_settings WHERE tenant_id = $1 LIMIT 1",
+  1129→    [tenantId],
+  1130→  );
+  1131→  const row = result.rows[0];
+  1132→  return {
+  1133→    settings: { ...defaultPlatformTenantSettings, ...(row?.settings ?? {}), defaultCurrency: tenant.rows[0]!.default_currency },
+  1134→    version: row?.version ?? 0,
+  1135→    updatedAt: row?.updated_at?.toISOString() ?? null,
+  1136→  };
+  1137→}
+  1138→
+  1139→export async function updatePlatformTenantSettings(input: {
+  1140→  tenantId: string;
+  1141→  expectedVersion: number;
+  1142→  settings: Partial<PlatformTenantSettings["settings"]>;
+  1143→  actorUserId: string;
+  1144→}): Promise<{ kind: "updated"; value: PlatformTenantSettings } | { kind: "conflict" | "not_found" }> {
+  1145→  const client = await tenantProvisionerPool.connect();
+  1146→  try {
+  1147→    await client.query("BEGIN");
+  1148→    const tenant = await client.query<{ id: string; status: string; default_currency: "KES" | "USD" | "EUR" | "GBP" }>(
+  1149→      "SELECT id, status, default_currency FROM public.tenants WHERE id = $1 FOR UPDATE",
+  1150→      [input.tenantId],
+  1151→    );
+  1152→    if (tenant.rowCount !== 1 || tenant.rows[0]?.status === "closed") {
+  1153→      await client.query("ROLLBACK");
+  1154→      return { kind: "not_found" };
+  1155→    }
+  1156→    const current = await client.query<{
+  1157→      settings: Partial<PlatformTenantSettings["settings"]>;
+  1158→      version: number;
+  1159→      updated_at: Date | null;
+  1160→    }>(
+  1161→      "SELECT settings, version, updated_at FROM public.tenant_platform_settings WHERE tenant_id = $1 FOR UPDATE",
+  1162→      [input.tenantId],
+  1163→    );
+  1164→    const row = current.rows[0];
+  1165→    const version = row?.version ?? 0;
+  1166→    if (version !== input.expectedVersion) {
+  1167→      await client.query("ROLLBACK");
+  1168→      return { kind: "conflict" };
+  1169→    }
+  1170→    const settings = { ...defaultPlatformTenantSettings, ...(row?.settings ?? {}), ...input.settings, defaultCurrency: input.settings.defaultCurrency ?? tenant.rows[0]!.default_currency };
+  1171→    await client.query("UPDATE public.tenants SET default_currency = $1, updated_at = now() WHERE id = $2", [settings.defaultCurrency, input.tenantId]);
+  1172→    const { defaultCurrency, ...persistedSettings } = settings;
+  1173→    const written = await client.query<{
+  1174→      settings: PlatformTenantSettings["settings"];
+  1175→      version: number;
+  1176→      updated_at: Date;
+  1177→    }>(
+  1178→      `INSERT INTO public.tenant_platform_settings (tenant_id, settings, version, updated_by)
+  1179→       VALUES ($1, $2::jsonb, 1, $3)
+  1180→       ON CONFLICT (tenant_id)
+  1181→       DO UPDATE SET settings = EXCLUDED.settings, version = public.tenant_platform_settings.version + 1,
+  1182→                     updated_by = EXCLUDED.updated_by, updated_at = now()
+  1183→       RETURNING settings, version, updated_at`,
+  1184→      [input.tenantId, JSON.stringify(persistedSettings), input.actorUserId],
+  1185→    );
+  1186→    await client.query("COMMIT");
+  1187→    const saved = written.rows[0]!;
+  1188→    return {
+  1189→      kind: "updated",
+  1190→      value: { settings: { ...defaultPlatformTenantSettings, ...saved.settings, defaultCurrency }, version: saved.version, updatedAt: saved.updated_at.toISOString() },
+  1191→    };
+  1192→  } catch (error) {
+  1193→    await client.query("ROLLBACK").catch(() => undefined);
+  1194→    throw error;
+  1195→  } finally {
+  1196→    client.release();
+  1197→  }
+  1198→}
+  1199→
+  1200→export async function countPlatformTenantMembers(tenantId: string): Promise<number | null> {
+  1201→  const tenant = await tenantResolverPool.query<{ auth_organization_id: string | null }>(
+  1202→    "SELECT auth_organization_id FROM public.tenants WHERE id = $1 LIMIT 1",
+  1203→    [tenantId],
+  1204→  );
+  1205→  const organizationId = tenant.rows[0]?.auth_organization_id;
+  1206→  if (!organizationId) return null;
+  1207→  const result = await authPool.query<{ total: string }>(
+  1208→    'SELECT count(*)::text AS total FROM "member" WHERE "organizationId" = $1',
+  1209→    [organizationId],
+  1210→  );
+  1211→  return Number(result.rows[0]?.total ?? 0);
+  1212→}
+  1213→
+  1214→export interface PlatformTenantOwnerTransfer {
+  1215→  previousOwnerUserId: string | null;
+  1216→  newOwnerUserId: string;
+  1217→}
+  1218→
+  1219→/**
+  1220→ * Atomically transfers the Better Auth organization owner role. The organization
+  1221→ * row serializes concurrent transfers; membership rows are locked and checked
+  1222→ * again inside the transaction. Initial assignment is allowed when no owner
+  1223→ * exists; on transfer, the previous owner is retained as an admin.
+  1224→ */
+  1225→export async function transferPlatformTenantOwner(
+  1226→  tenantId: string,
+  1227→  targetUserId: string,
+  1228→): Promise<PlatformTenantOwnerTransfer | null> {
+  1229→  const tenantResult = await tenantResolverPool.query<{
+  1230→    auth_organization_id: string | null;
+  1231→    status: string;
+  1232→  }>(
+  1233→    `SELECT auth_organization_id, status
+  1234→       FROM public.tenants
+  1235→      WHERE id = $1
+  1236→      LIMIT 1`,
+  1237→    [tenantId],
+  1238→  );
+  1239→  const tenant = tenantResult.rows[0];
+  1240→  if (!tenant?.auth_organization_id || tenant.status === "closed") return null;
+  1241→
+  1242→  const client = await authPool.connect();
+  1243→  try {
+  1244→    await client.query("BEGIN");
+  1245→    const organization = await client.query<{ id: string }>(
+  1246→      'SELECT id FROM "organization" WHERE id = $1 FOR UPDATE',
+  1247→      [tenant.auth_organization_id],
+  1248→    );
+  1249→    if (organization.rowCount !== 1) {
+  1250→      await client.query("ROLLBACK");
+  1251→      return null;
+  1252→    }
+  1253→
+  1254→    const membershipResult = await client.query<{
+  1255→      id: string;
+  1256→      userId: string;
+  1257→      role: string;
+  1258→      email_verified: boolean;
+  1259→    }>(
+  1260→      'SELECT m.id, m."userId", m.role, u."emailVerified" AS email_verified FROM "member" m JOIN "user" u ON u.id = m."userId" WHERE m."organizationId" = $1 ORDER BY m.id FOR UPDATE OF m',
+  1261→      [tenant.auth_organization_id],
+  1262→    );
+  1263→    const memberships = membershipResult.rows;
+  1264→    const hasOwner = (role: string) => role.split(",").map((item) => item.trim()).includes("owner");
+  1265→    const owners = memberships.filter((member) => hasOwner(member.role));
+  1266→    const target = memberships.find((member) => member.userId === targetUserId);
+  1267→    if (owners.length > 1 || !target || !target.email_verified || owners[0]?.userId === targetUserId) {
+  1268→      await client.query("ROLLBACK");
+  1269→      return null;
+  1270→    }
+  1271→
+  1272→    const previousOwner = owners[0] ?? null;
+  1273→    const targetRoles = target.role.split(",").map((item) => item.trim()).filter(Boolean);
+  1274→    if (!targetRoles.includes("owner")) targetRoles.push("owner");
+  1275→
+  1276→    if (previousOwner) {
+  1277→      const previousRoles = previousOwner.role.split(",").map((item) => item.trim()).filter((item) => item && item !== "owner");
+  1278→      await client.query(
+  1279→        'UPDATE "member" SET role = $1 WHERE id = $2',
+  1280→        [previousRoles.length ? previousRoles.join(",") : "admin", previousOwner.id],
+  1281→      );
+  1282→    }
+  1283→    await client.query(
+  1284→      'UPDATE "member" SET role = $1 WHERE id = $2',
+  1285→      [targetRoles.join(","), target.id],
+  1286→    );
+  1287→    await client.query("COMMIT");
+  1288→    return { previousOwnerUserId: previousOwner?.userId ?? null, newOwnerUserId: target.userId };
+  1289→  } catch (error) {
+  1290→    await client.query("ROLLBACK").catch(() => undefined);
+  1291→    throw error;
+  1292→  } finally {
+  1293→    client.release();
+  1294→  }
+  1295→}
+  1296→
+  1297→export interface PlatformUserMembership {
+  1298→  organizationId: string;
+  1299→  organizationName: string;
+  1300→  organizationSlug: string;
+  1301→  role: string;
+  1302→}
+  1303→
+  1304→export interface PlatformUserRecord {
+  1305→  id: string;
+  1306→  email: string;
+  1307→  name: string;
+  1308→  emailVerified: boolean;
+  1309→  createdAt: string;
+  1310→  memberships: PlatformUserMembership[];
+  1311→  activeSessionsCount: number;
+  1312→}
+  1313→
+  1314→export async function listPlatformUsers(input: {
+  1315→  query?: string;
+  1316→  limit?: number;
+  1317→  offset?: number;
+  1318→}): Promise<{
+  1319→  items: PlatformUserRecord[];
+  1320→  total: number;
+  1321→  limit: number;
+  1322→  offset: number;
+  1323→}> {
+  1324→  const limit = Math.min(Math.max(input.limit ?? 25, 1), 100);
+  1325→  const offset = Math.max(input.offset ?? 0, 0);
+  1326→  const q = (input.query ?? "").trim();
+  1327→  const searchPattern = q ? `%${q}%` : "";
+  1328→
+  1329→  const countRes = await authPool.query<{ total: string }>(
+  1330→    `SELECT count(DISTINCT u.id)::text AS total FROM "user" u WHERE ($1 = '' OR u.email ILIKE $1 OR u.name ILIKE $1)`,
+  1331→    [searchPattern],
+  1332→  );
+  1333→  const total = Number(countRes.rows[0]?.total ?? 0);
+  1334→
+  1335→  const rows = await authPool.query<{
+  1336→    id: string;
+  1337→    email: string;
+  1338→    name: string;
+  1339→    email_verified: boolean;
+  1340→    created_at: string;
+  1341→    memberships: PlatformUserMembership[];
+  1342→    active_sessions_count: string;
+  1343→  }>(
+  1344→    `SELECT u.id, u.email, u.name, u."emailVerified" AS email_verified, u."createdAt"::text AS created_at,
+  1345→            coalesce(
+  1346→              json_agg(
+  1347→                json_build_object(
+  1348→                  'organizationId', o.id,
+  1349→                  'organizationName', o.name,
+  1350→                  'organizationSlug', o.slug,
+  1351→                  'role', m.role
+  1352→                )
+  1353→              ) FILTER (WHERE o.id IS NOT NULL), '[]'::json
+  1354→            ) AS memberships,
+  1355→            (SELECT count(*)::text FROM "session" s WHERE s."userId" = u.id AND s."expiresAt" > now()) AS active_sessions_count
+  1356→       FROM "user" u
+  1357→       LEFT JOIN "member" m ON m."userId" = u.id
+  1358→       LEFT JOIN "organization" o ON o.id = m."organizationId"
+  1359→      WHERE ($1 = '' OR u.email ILIKE $1 OR u.name ILIKE $1)
+  1360→      GROUP BY u.id
+  1361→      ORDER BY u."createdAt" DESC
+  1362→      LIMIT $2 OFFSET $3`,
+  1363→    [searchPattern, limit, offset],
+  1364→  );
+  1365→
+  1366→  return {
+  1367→    items: rows.rows.map((row) => ({
+  1368→      id: row.id,
+  1369→      email: row.email,
+  1370→      name: row.name,
+  1371→      emailVerified: row.email_verified,
+  1372→      createdAt: row.created_at,
+  1373→      memberships: row.memberships ?? [],
+  1374→      activeSessionsCount: Number(row.active_sessions_count ?? 0),
+  1375→    })),
+  1376→    total,
+  1377→    limit,
+  1378→    offset,
+  1379→  };
+  1380→}
+  1381→
+  1382→export async function forceVerifyPlatformUserEmail(userId: string): Promise<boolean> {
+  1383→  const result = await authPool.query(
+  1384→    'UPDATE "user" SET "emailVerified" = true, "updatedAt" = now() WHERE id = $1',
+  1385→    [userId],
+  1386→  );
+  1387→  return result.rowCount === 1;
+  1388→}
+  1389→
+  1390→export async function revokePlatformUserSessions(userId: string): Promise<number> {
+  1391→  const result = await authPool.query(
+  1392→    'DELETE FROM "session" WHERE "userId" = $1',
+  1393→    [userId],
+  1394→  );
+  1395→  return result.rowCount ?? 0;
+  1396→}
+  1397→
+  1398→export async function generateEmergencyPasswordResetUrl(userIdOrEmail: string): Promise<{
+  1399→  emailDelivered: boolean;
+  1400→  email: string;
+  1401→} | null> {
+  1402→  const userResult = await authPool.query<{ id: string; email: string; name: string }>(
+  1403→    'SELECT id, email, name FROM "user" WHERE id = $1 OR lower(email) = lower($1) LIMIT 1',
+  1404→    [userIdOrEmail.trim()],
+  1405→  );
+  1406→  const user = userResult.rows[0];
+  1407→  if (!user) return null;
+  1408→
+  1409→  const token = randomBytes(32).toString("hex");
+  1410→  const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+  1411→  // Better-Auth expects identifier: `reset-password:${token}` and value: userId
+  1412→  const identifier = `reset-password:${token}`;
+  1413→
+  1414→  await authPool.query(
+  1415→    'DELETE FROM "verification" WHERE (value = $1 AND identifier LIKE \'reset-password:%\') OR identifier = $2',
+  1416→    [user.id, identifier],
+  1417→  );
+  1418→  await authPool.query(
+  1419→    'INSERT INTO "verification" (id, identifier, value, "expiresAt", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, now(), now())',
+  1420→    [randomUUID(), identifier, user.id, expiresAt],
+  1421→  );
+  1422→
+  1423→  const resetUrl = `${appBaseUrl}/reset-password?token=${encodeURIComponent(token)}`;
+  1424→  let emailDelivered = false;
+  1425→  try {
+  1426→    await enqueueAuthEmail(
+  1427→      user.email,
+  1428→      "Emergency Bazion Web Password Reset",
+  1429→      resetUrl,
+  1430→      "An emergency password reset link was generated by the platform administrator.",
+  1431→      "password-reset",
+  1432→      resetUrl,
+  1433→      { token },
+  1434→    );
+  1435→    emailDelivered = true;
+  1436→  } catch (error) {
+  1437→    if (nodeEnv === "production") {
+  1438→      throw Object.assign(new Error("Emergency password reset notification could not be queued."), {
+  1439→        statusCode: 503,
+  1440→        code: "NOTIFICATION_DELIVERY_UNAVAILABLE",
+  1441→        cause: error,
+  1442→      });
+  1443→    }
+  1444→  }
+  1445→
+  1446→  return { emailDelivered, email: user.email };
+  1447→}
+  1448→
+  1449→export { requirePlatformRole, requirePlatformPermission } from "./tenant-context.js";
+  1450→
+  1451→import {
+  1452→  claimPlatformGuestOrder,
+  1453→  confirmPlatformEmailChange,
+  1454→  getPlatformOidcAuthority,
+  1455→  issuePlatformGuestOrderClaimProof,
+  1456→  listPlatformIdentityCollisions,
+  1457→  requestPlatformEmailChange,
+  1458→  resolvePlatformFederatedIdentity,
+  1459→  resolvePlatformIdentityCollision,
+  1460→  type PlatformPhase5Deps,
+  1461→} from "./phase5-server.js";
+  1462→
+  1463→async function ensureTenantOwnerMembershipInAuth(organizationId: string, userId: string): Promise<void> {
+  1464→  const client = await authPool.connect();
+  1465→  try {
+  1466→    await client.query("BEGIN");
+  1467→    const locked = await client.query(
+  1468→      'SELECT id, role FROM "member" WHERE "organizationId" = $1 AND "userId" = $2 LIMIT 1 FOR UPDATE',
+  1469→      [organizationId, userId],
+  1470→    );
+  1471→    const existing = locked.rows[0] as { id?: string; role?: string } | undefined;
+  1472→    if (existing?.id) {
+  1473→      const roles = String(existing.role ?? "")
+  1474→        .split(",")
+  1475→        .map((r) => r.trim())
+  1476→        .filter(Boolean);
+  1477→      if (!roles.includes("owner")) {
+  1478→        await client.query('UPDATE "member" SET role = $1 WHERE id = $2', [
+  1479→          ["owner", ...roles].join(","),
+  1480→          existing.id,
+  1481→        ]);
+  1482→      }
+  1483→      await client.query("COMMIT");
+  1484→      return;
+  1485→    }
+  1486→    await client.query("ROLLBACK");
+  1487→  } catch (error) {
+  1488→    try { await client.query("ROLLBACK"); } catch { /* ignore */ }
+  1489→    throw error;
+  1490→  } finally {
+  1491→    client.release();
+  1492→  }
+  1493→
+  1494→  await auth.api.addMember({
+  1495→    body: { organizationId, userId, role: "owner" },
+  1496→  });
+  1497→}
+  1498→
+  1499→const phase5Deps: PlatformPhase5Deps = {
+  1500→  identityPool: tenantProvisionerPool,
+  1501→  authPool,
+  1502→  ensureTenantOwnerMembership: ensureTenantOwnerMembershipInAuth,
+  1503→};
+  1504→
+  1505→export function getOidcAuthority(config?: Parameters<typeof getPlatformOidcAuthority>[1]) {
+  1506→  return getPlatformOidcAuthority(phase5Deps, config);
+  1507→}
+  1508→
+  1509→export async function issueGuestOrderClaim(
+  1510→  input: Parameters<typeof issuePlatformGuestOrderClaimProof>[1],
+  1511→) {
+  1512→  return issuePlatformGuestOrderClaimProof(phase5Deps, input);
+  1513→}
+  1514→
+  1515→export async function claimGuestOrder(
+  1516→  input: Parameters<typeof claimPlatformGuestOrder>[1],
+  1517→) {
+  1518→  return claimPlatformGuestOrder(phase5Deps, input);
+  1519→}
+  1520→
+  1521→export async function requestEmailChange(
+  1522→  input: Parameters<typeof requestPlatformEmailChange>[1],
+  1523→) {
+  1524→  const requested = await requestPlatformEmailChange(phase5Deps, input);
+  1525→  const verificationUrl = `${appBaseUrl}/settings/email-change?token=${encodeURIComponent(requested.verificationToken)}`;
+  1526→  try {
+  1527→    await enqueueAuthEmail(
+  1528→      requested.newEmail,
+  1529→      "Confirm your Bazion Web email address change",
+  1530→      verificationUrl,
+  1531→      "Confirm this email address change to update your account sign-in email.",
+  1532→      "email-verification",
+  1533→      `email-change:${requested.requestId}`,
+  1534→    );
+  1535→  } catch (error) {
+  1536→    if (nodeEnv !== "test") {
+  1537→      throw error;
+  1538→    }
+  1539→  }
+  1540→  return requested;
+  1541→}
+  1542→
+  1543→export async function confirmEmailChange(
+  1544→  input: Parameters<typeof confirmPlatformEmailChange>[1],
+  1545→) {
+  1546→  return confirmPlatformEmailChange(phase5Deps, input);
+  1547→}
+  1548→
+  1549→export async function listIdentityCollisionsForSupport(
+  1550→  input?: Parameters<typeof listPlatformIdentityCollisions>[1],
+  1551→) {
+  1552→  return listPlatformIdentityCollisions(phase5Deps, input);
+  1553→}
+  1554→
+  1555→export async function resolveIdentityCollisionForSupport(
+  1556→  input: Parameters<typeof resolvePlatformIdentityCollision>[1],
+  1557→) {
+  1558→  return resolvePlatformIdentityCollision(phase5Deps, input);
+  1559→}
+  1560→
+  1561→export async function resolveFederatedSubjectLink(
+  1562→  input: Parameters<typeof resolvePlatformFederatedIdentity>[1],
+  1563→) {
+  1564→  return resolvePlatformFederatedIdentity(phase5Deps, input);
+  1565→}
+  1566→
+  1567→interface ServiceIdentityRow {
+  1568→  id: string;
+  1569→  tenant_id: string | null;
+  1570→  name: string;
+  1571→  key_prefix: string;
+  1572→  secret_hash: string;
+  1573→  scopes: string[];
+  1574→  status: "active" | "revoked" | "expired";
+  1575→  expires_at: Date | string | null;
+  1576→  last_used_at: Date | string | null;
+  1577→  created_by: string;
+  1578→  revoked_by: string | null;
+  1579→  revoked_at: Date | string | null;
+  1580→  created_at: Date | string;
+  1581→}
+  1582→
+  1583→function mapServiceIdentityRow(row: ServiceIdentityRow): ServiceIdentityRecord {
+  1584→  const toIso = (value: Date | string | null): string | null =>
+  1585→    value === null ? null : value instanceof Date ? value.toISOString() : String(value);
+  1586→  return {
+  1587→    id: row.id,
+  1588→    tenantId: row.tenant_id,
+  1589→    name: row.name,
+  1590→    keyPrefix: row.key_prefix,
+  1591→    secretHash: row.secret_hash,
+  1592→    scopes: Array.isArray(row.scopes) ? row.scopes : [],
+  1593→    status: row.status,
+  1594→    expiresAt: toIso(row.expires_at),
+  1595→    lastUsedAt: toIso(row.last_used_at),
+  1596→    createdBy: row.created_by,
+  1597→    revokedBy: row.revoked_by,
+  1598→    revokedAt: toIso(row.revoked_at),
+  1599→    createdAt: toIso(row.created_at) ?? new Date().toISOString(),
+  1600→  };
+  1601→}
+  1602→
+  1603→export async function createPlatformServiceIdentity(input: {
+  1604→  tenantId: string | null;
+  1605→  name: string;
+  1606→  scopes: string[];
+  1607→  expiresAt?: string | null | undefined;
+  1608→  createdBy: string;
+  1609→}): Promise<{ identity: Omit<ServiceIdentityRecord, "secretHash">; token: string }> {
+  1610→  const scopes = normalizeServiceIdentityScopes(input.scopes);
+  1611→  const { plaintextToken, keyPrefix, secretHash } = generateServiceIdentityToken();
+  1612→  const result = await tenantProvisionerPool.query<ServiceIdentityRow>(
+  1613→    `INSERT INTO public.service_identities
+  1614→       (tenant_id, name, key_prefix, secret_hash, scopes, status, expires_at, created_by)
+  1615→     VALUES ($1, $2, $3, $4, $5::jsonb, 'active', $6, $7)
+  1616→     RETURNING id, tenant_id, name, key_prefix, secret_hash, scopes, status, expires_at,
+  1617→               last_used_at, created_by, revoked_by, revoked_at, created_at`,
+  1618→    [
+  1619→      input.tenantId,
+  1620→      input.name.trim(),
+  1621→      keyPrefix,
+  1622→      secretHash,
+  1623→      JSON.stringify(scopes),
+  1624→      input.expiresAt ?? null,
+  1625→      input.createdBy,
+  1626→    ],
+  1627→  );
+  1628→  const mapped = mapServiceIdentityRow(result.rows[0]!);
+  1629→  const { secretHash: _secretHash, ...identity } = mapped;
+  1630→  return { identity, token: plaintextToken };
+  1631→}
+  1632→
+  1633→export async function listPlatformServiceIdentities(tenantId?: string | null): Promise<Array<Omit<ServiceIdentityRecord, "secretHash">>> {
+  1634→  const result = tenantId
+  1635→    ? await tenantProvisionerPool.query<ServiceIdentityRow>(
+  1636→        `SELECT id, tenant_id, name, key_prefix, secret_hash, scopes, status, expires_at,
+  1637→                last_used_at, created_by, revoked_by, revoked_at, created_at
+  1638→           FROM public.service_identities
+  1639→          WHERE tenant_id = $1
+  1640→          ORDER BY created_at DESC`,
+  1641→        [tenantId],
+  1642→      )
+  1643→    : await tenantProvisionerPool.query<ServiceIdentityRow>(
+  1644→        `SELECT id, tenant_id, name, key_prefix, secret_hash, scopes, status, expires_at,
+  1645→                last_used_at, created_by, revoked_by, revoked_at, created_at
+  1646→           FROM public.service_identities
+  1647→          ORDER BY created_at DESC
+  1648→          LIMIT 200`,
+  1649→      );
+  1650→  return result.rows.map((row) => {
+  1651→    const { secretHash: _secretHash, ...rest } = mapServiceIdentityRow(row);
+  1652→    return rest;
+  1653→  });
+  1654→}
+  1655→
+  1656→export async function revokePlatformServiceIdentity(
+  1657→  id: string,
+  1658→  revokedBy: string,
+  1659→): Promise<Omit<ServiceIdentityRecord, "secretHash"> | null> {
+  1660→  const result = await tenantProvisionerPool.query<ServiceIdentityRow>(
+  1661→    `UPDATE public.service_identities
+  1662→        SET status = 'revoked', revoked_by = $2, revoked_at = now(), updated_at = now()
+  1663→      WHERE id = $1 AND status <> 'revoked'
+  1664→      RETURNING id, tenant_id, name, key_prefix, secret_hash, scopes, status, expires_at,
+  1665→                last_used_at, created_by, revoked_by, revoked_at, created_at`,
+  1666→    [id, revokedBy],
+  1667→  );
+  1668→  if (!result.rows[0]) return null;
+  1669→  const { secretHash: _secretHash, ...rest } = mapServiceIdentityRow(result.rows[0]);
+  1670→  return rest;
+  1671→}
+  1672→
+  1673→export async function verifyServiceIdentityToken(plaintextToken: string): Promise<ServiceIdentityRecord | null> {
+  1674→  const secretHash = hashServiceIdentitySecret(plaintextToken);
+  1675→  const result = await tenantResolverPool.query<ServiceIdentityRow>(
+  1676→    `SELECT id, tenant_id, name, key_prefix, secret_hash, scopes, status, expires_at,
+  1677→            last_used_at, created_by, revoked_by, revoked_at, created_at
+  1678→       FROM public.service_identities
+  1679→      WHERE secret_hash = $1
+  1680→      LIMIT 1`,
+  1681→    [secretHash],
+  1682→  );
+  1683→  const row = result.rows[0];
+  1684→  if (!row) return null;
+  1685→  if (!verifyServiceIdentitySecretHash(plaintextToken, row.secret_hash)) return null;
+  1686→  return mapServiceIdentityRow(row);
+  1687→}
+  1688→
+  1689→export interface PlatformMemberSummary {
+  1690→  userId: string;
+  1691→  email: string;
+  1692→  role: "platform_owner" | "platform_admin" | "platform_support";
+  1693→  status: "active" | "suspended";
+  1694→  createdAt: string;
+  1695→  updatedAt: string;
+  1696→}
+  1697→
+  1698→export async function listPlatformMembers(): Promise<PlatformMemberSummary[]> {
+  1699→  const result = await tenantProvisionerPool.query<{
+  1700→    user_id: string;
+  1701→    email: string;
+  1702→    role: "platform_owner" | "platform_admin" | "platform_support";
+  1703→    status: "active" | "suspended";
+  1704→    created_at: Date | string;
+  1705→    updated_at: Date | string;
+  1706→  }>(
+  1707→    `SELECT user_id, email, role, status, created_at, updated_at
+  1708→       FROM public.platform_members
+  1709→      ORDER BY created_at DESC`,
+  1710→  );
+  1711→  return result.rows.map((row) => ({
+  1712→    userId: row.user_id,
+  1713→    email: row.email,
+  1714→    role: row.role,
+  1715→    status: row.status,
+  1716→    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+  1717→    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
+  1718→  }));
+  1719→}
+  1720→
+  1721→export async function upsertPlatformMember(input: {
+  1722→  userId: string;
+  1723→  email: string;
+  1724→  role: "platform_owner" | "platform_admin" | "platform_support";
+  1725→  status?: "active" | "suspended" | undefined;
+  1726→}): Promise<PlatformMemberSummary> {
+  1727→  const status = input.status ?? "active";
+  1728→  const result = await tenantProvisionerPool.query<{
+  1729→    user_id: string;
+  1730→    email: string;
+  1731→    role: "platform_owner" | "platform_admin" | "platform_support";
+  1732→    status: "active" | "suspended";
+  1733→    created_at: Date | string;
+  1734→    updated_at: Date | string;
+  1735→  }>(
+  1736→    `INSERT INTO public.platform_members (user_id, email, role, status)
+  1737→     VALUES ($1, lower($2), $3, $4)
+  1738→     ON CONFLICT (user_id) DO UPDATE
+  1739→       SET email = EXCLUDED.email,
+  1740→           role = EXCLUDED.role,
+  1741→           status = EXCLUDED.status,
+  1742→           updated_at = now()
+  1743→     RETURNING user_id, email, role, status, created_at, updated_at`,
+  1744→    [input.userId.trim(), input.email.trim(), input.role, status],
+  1745→  );
+  1746→  const row = result.rows[0]!;
+  1747→  return {
+  1748→    userId: row.user_id,
+  1749→    email: row.email,
+  1750→    role: row.role,
+  1751→    status: row.status,
+  1752→    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+  1753→    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
+  1754→  };
+  1755→}
+  1756→
+  1757→export async function updatePlatformMemberStatus(
+  1758→  userId: string,
+  1759→  status: "active" | "suspended",
+  1760→): Promise<PlatformMemberSummary | null> {
+  1761→  const result = await tenantProvisionerPool.query<{
+  1762→    user_id: string;
+  1763→    email: string;
+  1764→    role: "platform_owner" | "platform_admin" | "platform_support";
+  1765→    status: "active" | "suspended";
+  1766→    created_at: Date | string;
+  1767→    updated_at: Date | string;
+  1768→  }>(
+  1769→    `UPDATE public.platform_members
+  1770→        SET status = $2, updated_at = now()
+  1771→      WHERE user_id = $1
+  1772→      RETURNING user_id, email, role, status, created_at, updated_at`,
+  1773→    [userId.trim(), status],
+  1774→  );
+  1775→  const row = result.rows[0];
+  1776→  if (!row) return null;
+  1777→  return {
+  1778→    userId: row.user_id,
+  1779→    email: row.email,
+  1780→    role: row.role,
+  1781→    status: row.status,
+  1782→    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+  1783→    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
+  1784→  };
+  1785→}
+  1786→
+  1787→export { IdentityLifecycleError } from "./identity-lifecycle.js";
+  1788→export {
+  1789→  OidcSecurityError,
+  1790→  assertNoSandboxImpersonation,
+  1791→  computePkceS256Challenge,
+  1792→  exportPublicJwks,
+  1793→  loadOrGenerateOidcSigningKey,
+  1794→  signOidcJwt,
+  1795→  verifyOidcJwt,
+  1796→  verifyPkceS256,
+  1797→} from "./oidc.js";
+  1798→

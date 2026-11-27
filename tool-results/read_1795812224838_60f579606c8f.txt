@@ -1,0 +1,593 @@
+     1→-- Consolidated migration to complete all 9 partial modules to stable/implemented:
+     2→-- platform-identity, media-storage, analytics, forms-leads, commerce, church-ministry, education-ums
+     3→
+     4→-- 1. platform-identity: service_identities
+     5→CREATE TABLE IF NOT EXISTS public.service_identities (
+     6→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+     7→  tenant_id uuid REFERENCES public.tenants(id) ON DELETE CASCADE,
+     8→  name varchar(120) NOT NULL,
+     9→  key_prefix varchar(24) NOT NULL,
+    10→  secret_hash varchar(64) NOT NULL UNIQUE,
+    11→  scopes jsonb NOT NULL DEFAULT '[]'::jsonb,
+    12→  status varchar(24) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked', 'expired')),
+    13→  expires_at timestamptz,
+    14→  last_used_at timestamptz,
+    15→  created_by varchar(128) NOT NULL,
+    16→  revoked_by varchar(128),
+    17→  revoked_at timestamptz,
+    18→  created_at timestamptz NOT NULL DEFAULT now(),
+    19→  updated_at timestamptz NOT NULL DEFAULT now()
+    20→);
+    21→CREATE INDEX IF NOT EXISTS service_identities_tenant_status_idx
+    22→  ON public.service_identities(tenant_id, status);
+    23→CREATE INDEX IF NOT EXISTS service_identities_prefix_idx
+    24→  ON public.service_identities(key_prefix);
+    25→
+    26→DO $$ BEGIN
+    27→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_tenant_provisioner') THEN
+    28→    GRANT SELECT, INSERT, UPDATE ON public.service_identities TO bazion_tenant_provisioner;
+    29→  END IF;
+    30→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_tenant_resolver') THEN
+    31→    GRANT SELECT ON public.service_identities TO bazion_tenant_resolver;
+    32→  END IF;
+    33→END $$;
+    34→
+    35→-- 2. media-storage: tenant_media_assets
+    36→CREATE TABLE IF NOT EXISTS public.tenant_media_assets (
+    37→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    38→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+    39→  object_key varchar(512) NOT NULL,
+    40→  public_url text NOT NULL,
+    41→  filename varchar(255) NOT NULL,
+    42→  content_type varchar(64) NOT NULL,
+    43→  size_bytes bigint NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+    44→  original_size_bytes bigint NOT NULL DEFAULT 0 CHECK (original_size_bytes >= 0),
+    45→  width integer,
+    46→  height integer,
+    47→  checksum_sha256 varchar(64),
+    48→  optimized boolean NOT NULL DEFAULT false,
+    49→  uploaded_by varchar(128),
+    50→  created_at timestamptz NOT NULL DEFAULT now(),
+    51→  UNIQUE (tenant_id, object_key)
+    52→);
+    53→CREATE INDEX IF NOT EXISTS tenant_media_assets_tenant_created_idx
+    54→  ON public.tenant_media_assets(tenant_id, created_at DESC);
+    55→
+    56→ALTER TABLE public.tenant_media_assets ENABLE ROW LEVEL SECURITY;
+    57→ALTER TABLE public.tenant_media_assets FORCE ROW LEVEL SECURITY;
+    58→DROP POLICY IF EXISTS tenant_isolation ON public.tenant_media_assets;
+    59→CREATE POLICY tenant_isolation ON public.tenant_media_assets
+    60→  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+    61→  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+    62→
+    63→DO $$ BEGIN
+    64→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_app') THEN
+    65→    GRANT SELECT, INSERT, UPDATE, DELETE ON public.tenant_media_assets TO bazion_app;
+    66→  END IF;
+    67→END $$;
+    68→
+    69→-- 3. analytics: analytics_events & analytics_policies
+    70→CREATE TABLE IF NOT EXISTS public.analytics_events (
+    71→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    72→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+    73→  event_name varchar(80) NOT NULL,
+    74→  path varchar(512) NOT NULL DEFAULT '/',
+    75→  actor_id varchar(128),
+    76→  properties_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+    77→  occurred_at timestamptz NOT NULL DEFAULT now(),
+    78→  retention_expires_at timestamptz NOT NULL,
+    79→  created_at timestamptz NOT NULL DEFAULT now()
+    80→);
+    81→CREATE INDEX IF NOT EXISTS analytics_events_tenant_occurred_idx
+    82→  ON public.analytics_events(tenant_id, occurred_at DESC);
+    83→CREATE INDEX IF NOT EXISTS analytics_events_tenant_name_idx
+    84→  ON public.analytics_events(tenant_id, event_name, occurred_at DESC);
+    85→CREATE INDEX IF NOT EXISTS analytics_events_retention_idx
+    86→  ON public.analytics_events(tenant_id, retention_expires_at);
+    87→
+    88→ALTER TABLE public.analytics_events ENABLE ROW LEVEL SECURITY;
+    89→ALTER TABLE public.analytics_events FORCE ROW LEVEL SECURITY;
+    90→DROP POLICY IF EXISTS tenant_isolation ON public.analytics_events;
+    91→CREATE POLICY tenant_isolation ON public.analytics_events
+    92→  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+    93→  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+    94→
+    95→CREATE TABLE IF NOT EXISTS public.analytics_policies (
+    96→  tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id) ON DELETE CASCADE,
+    97→  enabled boolean NOT NULL DEFAULT true,
+    98→  retention_days integer NOT NULL DEFAULT 90 CHECK (retention_days BETWEEN 1 AND 3650),
+    99→  updated_by varchar(128),
+   100→  updated_at timestamptz NOT NULL DEFAULT now()
+   101→);
+   102→
+   103→ALTER TABLE public.analytics_policies ENABLE ROW LEVEL SECURITY;
+   104→ALTER TABLE public.analytics_policies FORCE ROW LEVEL SECURITY;
+   105→DROP POLICY IF EXISTS tenant_isolation ON public.analytics_policies;
+   106→CREATE POLICY tenant_isolation ON public.analytics_policies
+   107→  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+   108→  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+   109→
+   110→DO $$ BEGIN
+   111→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_app') THEN
+   112→    GRANT SELECT, INSERT, UPDATE, DELETE ON public.analytics_events, public.analytics_policies TO bazion_app;
+   113→  END IF;
+   114→END $$;
+   115→
+   116→-- 4. forms-leads: lifecycle status, assignment & routing
+   117→ALTER TABLE public.site_enquiries
+   118→  ADD COLUMN IF NOT EXISTS status varchar(24) NOT NULL DEFAULT 'new'
+   119→    CHECK (status IN ('new', 'in_progress', 'responded', 'archived'));
+   120→ALTER TABLE public.site_enquiries
+   121→  ADD COLUMN IF NOT EXISTS assigned_to varchar(128);
+   122→ALTER TABLE public.site_enquiries
+   123→  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+   124→ALTER TABLE public.site_enquiry_policies
+   125→  ADD COLUMN IF NOT EXISTS routing_email varchar(254);
+   126→
+   127→DO $$ BEGIN
+   128→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_app') THEN
+   129→    GRANT UPDATE ON public.site_enquiries TO bazion_app;
+   130→  END IF;
+   131→END $$;
+   132→
+   133→-- 5. commerce: product insert/delete grants
+   134→DO $$ BEGIN
+   135→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_app') THEN
+   136→    GRANT INSERT, DELETE ON public.products TO bazion_app;
+   137→  END IF;
+   138→END $$;
+   139→
+   140→-- 6. church-ministry: giving flexibility, visitors, follow-ups & SMS logs
+   141→ALTER TABLE public.hkm_giving_transactions ALTER COLUMN member_id DROP NOT NULL;
+   142→ALTER TABLE public.hkm_giving_transactions
+   143→  ADD COLUMN IF NOT EXISTS transaction_kind varchar(16) NOT NULL DEFAULT 'income'
+   144→    CHECK (transaction_kind IN ('income', 'expense'));
+   145→ALTER TABLE public.hkm_giving_transactions ADD COLUMN IF NOT EXISTS description text;
+   146→ALTER TABLE public.hkm_giving_transactions ADD COLUMN IF NOT EXISTS non_member_name varchar(160);
+   147→ALTER TABLE public.hkm_giving_transactions ADD COLUMN IF NOT EXISTS is_anonymous boolean NOT NULL DEFAULT false;
+   148→ALTER TABLE public.hkm_giving_transactions ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+   149→
+   150→CREATE TABLE IF NOT EXISTS public.hkm_visitors (
+   151→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   152→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   153→  name varchar(160) NOT NULL,
+   154→  phone varchar(40),
+   155→  email varchar(254),
+   156→  visit_date date NOT NULL,
+   157→  service_attended varchar(80) NOT NULL DEFAULT 'Sunday Service',
+   158→  how_heard varchar(80),
+   159→  invited_by varchar(160),
+   160→  prayer_request text,
+   161→  wants_follow_up boolean NOT NULL DEFAULT true,
+   162→  follow_up_status varchar(32) NOT NULL DEFAULT 'Pending',
+   163→  assigned_to varchar(160),
+   164→  notes text,
+   165→  converted_to_member boolean NOT NULL DEFAULT false,
+   166→  member_id uuid,
+   167→  branch_id uuid,
+   168→  created_at timestamptz NOT NULL DEFAULT now(),
+   169→  updated_at timestamptz NOT NULL DEFAULT now()
+   170→);
+   171→CREATE INDEX IF NOT EXISTS hkm_visitors_tenant_date_idx
+   172→  ON public.hkm_visitors(tenant_id, visit_date DESC);
+   173→
+   174→ALTER TABLE public.hkm_visitors ENABLE ROW LEVEL SECURITY;
+   175→ALTER TABLE public.hkm_visitors FORCE ROW LEVEL SECURITY;
+   176→DROP POLICY IF EXISTS tenant_isolation ON public.hkm_visitors;
+   177→CREATE POLICY tenant_isolation ON public.hkm_visitors
+   178→  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+   179→  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+   180→
+   181→CREATE TABLE IF NOT EXISTS public.hkm_visitor_follow_ups (
+   182→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   183→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   184→  visitor_id uuid NOT NULL REFERENCES public.hkm_visitors(id) ON DELETE CASCADE,
+   185→  date date NOT NULL,
+   186→  method varchar(40) NOT NULL DEFAULT 'Phone Call',
+   187→  notes text NOT NULL,
+   188→  outcome varchar(80) NOT NULL DEFAULT 'Reached',
+   189→  next_follow_up_date date,
+   190→  followed_up_by varchar(160) NOT NULL,
+   191→  created_at timestamptz NOT NULL DEFAULT now()
+   192→);
+   193→CREATE INDEX IF NOT EXISTS hkm_visitor_follow_ups_tenant_visitor_idx
+   194→  ON public.hkm_visitor_follow_ups(tenant_id, visitor_id);
+   195→
+   196→ALTER TABLE public.hkm_visitor_follow_ups ENABLE ROW LEVEL SECURITY;
+   197→ALTER TABLE public.hkm_visitor_follow_ups FORCE ROW LEVEL SECURITY;
+   198→DROP POLICY IF EXISTS tenant_isolation ON public.hkm_visitor_follow_ups;
+   199→CREATE POLICY tenant_isolation ON public.hkm_visitor_follow_ups
+   200→  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+   201→  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+   202→
+   203→CREATE TABLE IF NOT EXISTS public.hkm_sms_logs (
+   204→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   205→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   206→  recipients jsonb NOT NULL DEFAULT '[]'::jsonb,
+   207→  recipient_group varchar(120),
+   208→  message text NOT NULL,
+   209→  status varchar(24) NOT NULL DEFAULT 'Sent',
+   210→  sent_by varchar(160) NOT NULL,
+   211→  recipient_count integer NOT NULL DEFAULT 1,
+   212→  branch_id uuid,
+   213→  sent_at timestamptz NOT NULL DEFAULT now(),
+   214→  created_at timestamptz NOT NULL DEFAULT now()
+   215→);
+   216→CREATE INDEX IF NOT EXISTS hkm_sms_logs_tenant_sent_idx
+   217→  ON public.hkm_sms_logs(tenant_id, sent_at DESC);
+   218→
+   219→ALTER TABLE public.hkm_sms_logs ENABLE ROW LEVEL SECURITY;
+   220→ALTER TABLE public.hkm_sms_logs FORCE ROW LEVEL SECURITY;
+   221→DROP POLICY IF EXISTS tenant_isolation ON public.hkm_sms_logs;
+   222→CREATE POLICY tenant_isolation ON public.hkm_sms_logs
+   223→  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+   224→  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+   225→
+   226→DO $$ BEGIN
+   227→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_app') THEN
+   228→    GRANT SELECT, INSERT, UPDATE, DELETE ON public.hkm_visitors, public.hkm_visitor_follow_ups, public.hkm_sms_logs TO bazion_app;
+   229→    GRANT UPDATE, DELETE ON public.hkm_giving_transactions TO bazion_app;
+   230→  END IF;
+   231→END $$;
+   232→
+   233→-- 7. education-ums: complete institution-scoped workflows
+   234→CREATE TABLE IF NOT EXISTS public.education_study_centers (
+   235→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   236→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   237→  institution_id uuid NOT NULL,
+   238→  code varchar(48) NOT NULL,
+   239→  name varchar(180) NOT NULL,
+   240→  city varchar(120) NOT NULL DEFAULT '',
+   241→  country varchar(120) NOT NULL DEFAULT '',
+   242→  address text NOT NULL DEFAULT '',
+   243→  phone varchar(40) NOT NULL DEFAULT '',
+   244→  email varchar(254) NOT NULL DEFAULT '',
+   245→  director_name varchar(160) NOT NULL DEFAULT '',
+   246→  capacity integer NOT NULL DEFAULT 100,
+   247→  status varchar(24) NOT NULL DEFAULT 'active',
+   248→  created_at timestamptz NOT NULL DEFAULT now(),
+   249→  updated_at timestamptz NOT NULL DEFAULT now(),
+   250→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE,
+   251→  UNIQUE (tenant_id, institution_id, code)
+   252→);
+   253→ALTER TABLE public.education_study_centers ENABLE ROW LEVEL SECURITY;
+   254→ALTER TABLE public.education_study_centers FORCE ROW LEVEL SECURITY;
+   255→DROP POLICY IF EXISTS education_institution_isolation ON public.education_study_centers;
+   256→CREATE POLICY education_institution_isolation ON public.education_study_centers
+   257→  USING (
+   258→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   259→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   260→  )
+   261→  WITH CHECK (
+   262→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   263→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   264→  );
+   265→
+   266→CREATE TABLE IF NOT EXISTS public.education_staff (
+   267→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   268→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   269→  institution_id uuid NOT NULL,
+   270→  staff_number varchar(48) NOT NULL,
+   271→  first_name varchar(100) NOT NULL,
+   272→  last_name varchar(100) NOT NULL,
+   273→  email varchar(254) NOT NULL,
+   274→  phone varchar(40) NOT NULL DEFAULT '',
+   275→  department varchar(160) NOT NULL DEFAULT '',
+   276→  role varchar(80) NOT NULL DEFAULT 'Lecturer',
+   277→  employment_type varchar(40) NOT NULL DEFAULT 'full_time',
+   278→  status varchar(24) NOT NULL DEFAULT 'active',
+   279→  hire_date date,
+   280→  created_at timestamptz NOT NULL DEFAULT now(),
+   281→  updated_at timestamptz NOT NULL DEFAULT now(),
+   282→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE,
+   283→  UNIQUE (tenant_id, institution_id, staff_number)
+   284→);
+   285→ALTER TABLE public.education_staff ENABLE ROW LEVEL SECURITY;
+   286→ALTER TABLE public.education_staff FORCE ROW LEVEL SECURITY;
+   287→DROP POLICY IF EXISTS education_institution_isolation ON public.education_staff;
+   288→CREATE POLICY education_institution_isolation ON public.education_staff
+   289→  USING (
+   290→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   291→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   292→  )
+   293→  WITH CHECK (
+   294→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   295→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   296→  );
+   297→
+   298→CREATE TABLE IF NOT EXISTS public.education_courses (
+   299→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   300→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   301→  institution_id uuid NOT NULL,
+   302→  program_id uuid,
+   303→  code varchar(48) NOT NULL,
+   304→  title varchar(200) NOT NULL,
+   305→  description text NOT NULL DEFAULT '',
+   306→  credits integer NOT NULL DEFAULT 3,
+   307→  level varchar(40) NOT NULL DEFAULT '100',
+   308→  department varchar(160) NOT NULL DEFAULT '',
+   309→  faculty varchar(160) NOT NULL DEFAULT '',
+   310→  instructor_name varchar(160) NOT NULL DEFAULT '',
+   311→  capacity integer NOT NULL DEFAULT 60,
+   312→  is_mandatory boolean NOT NULL DEFAULT false,
+   313→  syllabus_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+   314→  status varchar(24) NOT NULL DEFAULT 'active',
+   315→  created_at timestamptz NOT NULL DEFAULT now(),
+   316→  updated_at timestamptz NOT NULL DEFAULT now(),
+   317→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE,
+   318→  UNIQUE (tenant_id, institution_id, code)
+   319→);
+   320→ALTER TABLE public.education_courses ENABLE ROW LEVEL SECURITY;
+   321→ALTER TABLE public.education_courses FORCE ROW LEVEL SECURITY;
+   322→DROP POLICY IF EXISTS education_institution_isolation ON public.education_courses;
+   323→CREATE POLICY education_institution_isolation ON public.education_courses
+   324→  USING (
+   325→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   326→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   327→  )
+   328→  WITH CHECK (
+   329→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   330→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   331→  );
+   332→
+   333→CREATE TABLE IF NOT EXISTS public.education_course_sections (
+   334→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   335→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   336→  institution_id uuid NOT NULL,
+   337→  course_id uuid NOT NULL REFERENCES public.education_courses(id) ON DELETE CASCADE,
+   338→  term_id uuid,
+   339→  section_code varchar(40) NOT NULL,
+   340→  instructor varchar(160) NOT NULL DEFAULT '',
+   341→  schedule varchar(160) NOT NULL DEFAULT '',
+   342→  room varchar(80) NOT NULL DEFAULT '',
+   343→  capacity integer NOT NULL DEFAULT 40,
+   344→  enrolled_count integer NOT NULL DEFAULT 0,
+   345→  status varchar(24) NOT NULL DEFAULT 'open',
+   346→  created_at timestamptz NOT NULL DEFAULT now(),
+   347→  updated_at timestamptz NOT NULL DEFAULT now(),
+   348→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE
+   349→);
+   350→ALTER TABLE public.education_course_sections ENABLE ROW LEVEL SECURITY;
+   351→ALTER TABLE public.education_course_sections FORCE ROW LEVEL SECURITY;
+   352→DROP POLICY IF EXISTS education_institution_isolation ON public.education_course_sections;
+   353→CREATE POLICY education_institution_isolation ON public.education_course_sections
+   354→  USING (
+   355→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   356→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   357→  )
+   358→  WITH CHECK (
+   359→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   360→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   361→  );
+   362→
+   363→CREATE TABLE IF NOT EXISTS public.education_applications (
+   364→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   365→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   366→  institution_id uuid NOT NULL,
+   367→  application_number varchar(64) NOT NULL,
+   368→  first_name varchar(100) NOT NULL,
+   369→  last_name varchar(100) NOT NULL,
+   370→  email varchar(254) NOT NULL,
+   371→  phone varchar(40) NOT NULL DEFAULT '',
+   372→  program_id uuid,
+   373→  program_name varchar(200) NOT NULL DEFAULT '',
+   374→  intake_term varchar(80) NOT NULL DEFAULT '',
+   375→  status varchar(32) NOT NULL DEFAULT 'submitted'
+   376→    CHECK (status IN ('draft', 'submitted', 'under_review', 'accepted', 'rejected', 'waitlisted', 'enrolled')),
+   377→  reviewer_notes text NOT NULL DEFAULT '',
+   378→  decision_conditions text NOT NULL DEFAULT '',
+   379→  deposit_required_minor bigint NOT NULL DEFAULT 0,
+   380→  payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+   381→  submitted_at timestamptz NOT NULL DEFAULT now(),
+   382→  decided_at timestamptz,
+   383→  created_at timestamptz NOT NULL DEFAULT now(),
+   384→  updated_at timestamptz NOT NULL DEFAULT now(),
+   385→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE,
+   386→  UNIQUE (tenant_id, institution_id, application_number)
+   387→);
+   388→ALTER TABLE public.education_applications ENABLE ROW LEVEL SECURITY;
+   389→ALTER TABLE public.education_applications FORCE ROW LEVEL SECURITY;
+   390→DROP POLICY IF EXISTS education_institution_isolation ON public.education_applications;
+   391→CREATE POLICY education_institution_isolation ON public.education_applications
+   392→  USING (
+   393→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   394→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   395→  )
+   396→  WITH CHECK (
+   397→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   398→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   399→  );
+   400→
+   401→CREATE TABLE IF NOT EXISTS public.education_application_logs (
+   402→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   403→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   404→  institution_id uuid NOT NULL,
+   405→  application_id uuid NOT NULL REFERENCES public.education_applications(id) ON DELETE CASCADE,
+   406→  action varchar(80) NOT NULL,
+   407→  actor varchar(160) NOT NULL DEFAULT 'system',
+   408→  note text NOT NULL DEFAULT '',
+   409→  created_at timestamptz NOT NULL DEFAULT now(),
+   410→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE
+   411→);
+   412→ALTER TABLE public.education_application_logs ENABLE ROW LEVEL SECURITY;
+   413→ALTER TABLE public.education_application_logs FORCE ROW LEVEL SECURITY;
+   414→DROP POLICY IF EXISTS education_institution_isolation ON public.education_application_logs;
+   415→CREATE POLICY education_institution_isolation ON public.education_application_logs
+   416→  USING (
+   417→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   418→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   419→  )
+   420→  WITH CHECK (
+   421→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   422→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   423→  );
+   424→
+   425→CREATE TABLE IF NOT EXISTS public.education_enrollments (
+   426→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   427→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   428→  institution_id uuid NOT NULL,
+   429→  student_id uuid NOT NULL,
+   430→  course_id uuid NOT NULL REFERENCES public.education_courses(id) ON DELETE CASCADE,
+   431→  section_id uuid,
+   432→  program_id uuid,
+   433→  term_id uuid,
+   434→  status varchar(24) NOT NULL DEFAULT 'enrolled'
+   435→    CHECK (status IN ('enrolled', 'dropped', 'completed', 'waitlisted')),
+   436→  agreement_signed boolean NOT NULL DEFAULT false,
+   437→  enrolled_at timestamptz NOT NULL DEFAULT now(),
+   438→  created_at timestamptz NOT NULL DEFAULT now(),
+   439→  updated_at timestamptz NOT NULL DEFAULT now(),
+   440→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE
+   441→);
+   442→ALTER TABLE public.education_enrollments ENABLE ROW LEVEL SECURITY;
+   443→ALTER TABLE public.education_enrollments FORCE ROW LEVEL SECURITY;
+   444→DROP POLICY IF EXISTS education_institution_isolation ON public.education_enrollments;
+   445→CREATE POLICY education_institution_isolation ON public.education_enrollments
+   446→  USING (
+   447→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   448→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   449→  )
+   450→  WITH CHECK (
+   451→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   452→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   453→  );
+   454→
+   455→CREATE TABLE IF NOT EXISTS public.education_grades (
+   456→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   457→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   458→  institution_id uuid NOT NULL,
+   459→  student_id uuid NOT NULL,
+   460→  course_id uuid NOT NULL REFERENCES public.education_courses(id) ON DELETE CASCADE,
+   461→  term_id uuid,
+   462→  academic_year varchar(40) NOT NULL DEFAULT '',
+   463→  semester varchar(40) NOT NULL DEFAULT '',
+   464→  numeric_grade numeric(5,2) NOT NULL DEFAULT 0,
+   465→  letter_grade varchar(8) NOT NULL DEFAULT 'N/A',
+   466→  gpa_points numeric(4,2) NOT NULL DEFAULT 0,
+   467→  credits integer NOT NULL DEFAULT 3,
+   468→  components_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+   469→  status varchar(24) NOT NULL DEFAULT 'Provisional'
+   470→    CHECK (status IN ('Provisional', 'Verified', 'Finalized')),
+   471→  created_at timestamptz NOT NULL DEFAULT now(),
+   472→  updated_at timestamptz NOT NULL DEFAULT now(),
+   473→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE
+   474→);
+   475→ALTER TABLE public.education_grades ENABLE ROW LEVEL SECURITY;
+   476→ALTER TABLE public.education_grades FORCE ROW LEVEL SECURITY;
+   477→DROP POLICY IF EXISTS education_institution_isolation ON public.education_grades;
+   478→CREATE POLICY education_institution_isolation ON public.education_grades
+   479→  USING (
+   480→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   481→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   482→  )
+   483→  WITH CHECK (
+   484→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   485→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   486→  );
+   487→
+   488→CREATE TABLE IF NOT EXISTS public.education_grade_appeals (
+   489→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   490→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   491→  institution_id uuid NOT NULL,
+   492→  grade_id uuid NOT NULL REFERENCES public.education_grades(id) ON DELETE CASCADE,
+   493→  student_id uuid NOT NULL,
+   494→  reason varchar(200) NOT NULL,
+   495→  explanation text NOT NULL DEFAULT '',
+   496→  status varchar(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
+   497→  revised_grade numeric(5,2),
+   498→  reviewer_notes text NOT NULL DEFAULT '',
+   499→  created_at timestamptz NOT NULL DEFAULT now(),
+   500→  updated_at timestamptz NOT NULL DEFAULT now(),
+   501→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE
+   502→);
+   503→ALTER TABLE public.education_grade_appeals ENABLE ROW LEVEL SECURITY;
+   504→ALTER TABLE public.education_grade_appeals FORCE ROW LEVEL SECURITY;
+   505→DROP POLICY IF EXISTS education_institution_isolation ON public.education_grade_appeals;
+   506→CREATE POLICY education_institution_isolation ON public.education_grade_appeals
+   507→  USING (
+   508→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   509→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   510→  )
+   511→  WITH CHECK (
+   512→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   513→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   514→  );
+   515→
+   516→CREATE TABLE IF NOT EXISTS public.education_finance_transactions (
+   517→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   518→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   519→  institution_id uuid NOT NULL,
+   520→  student_id uuid,
+   521→  term_id uuid,
+   522→  reference varchar(80) NOT NULL,
+   523→  amount_minor bigint NOT NULL DEFAULT 0,
+   524→  currency varchar(3) NOT NULL DEFAULT 'USD',
+   525→  transaction_type varchar(40) NOT NULL DEFAULT 'tuition_payment',
+   526→  description text NOT NULL DEFAULT '',
+   527→  status varchar(24) NOT NULL DEFAULT 'Pending' CHECK (status IN ('Paid', 'Pending', 'Failed', 'Voided')),
+   528→  due_date date,
+   529→  paid_at timestamptz,
+   530→  created_at timestamptz NOT NULL DEFAULT now(),
+   531→  updated_at timestamptz NOT NULL DEFAULT now(),
+   532→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE
+   533→);
+   534→ALTER TABLE public.education_finance_transactions ENABLE ROW LEVEL SECURITY;
+   535→ALTER TABLE public.education_finance_transactions FORCE ROW LEVEL SECURITY;
+   536→DROP POLICY IF EXISTS education_institution_isolation ON public.education_finance_transactions;
+   537→CREATE POLICY education_institution_isolation ON public.education_finance_transactions
+   538→  USING (
+   539→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   540→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   541→  )
+   542→  WITH CHECK (
+   543→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   544→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   545→  );
+   546→
+   547→CREATE TABLE IF NOT EXISTS public.education_library_items (
+   548→  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   549→  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+   550→  institution_id uuid NOT NULL,
+   551→  isbn varchar(48) NOT NULL DEFAULT '',
+   552→  title varchar(240) NOT NULL,
+   553→  author varchar(180) NOT NULL DEFAULT '',
+   554→  category varchar(80) NOT NULL DEFAULT 'General',
+   555→  copies_total integer NOT NULL DEFAULT 1,
+   556→  copies_available integer NOT NULL DEFAULT 1,
+   557→  location varchar(120) NOT NULL DEFAULT '',
+   558→  status varchar(24) NOT NULL DEFAULT 'available',
+   559→  created_at timestamptz NOT NULL DEFAULT now(),
+   560→  updated_at timestamptz NOT NULL DEFAULT now(),
+   561→  FOREIGN KEY (institution_id, tenant_id) REFERENCES public.education_institutions(id, tenant_id) ON DELETE CASCADE
+   562→);
+   563→ALTER TABLE public.education_library_items ENABLE ROW LEVEL SECURITY;
+   564→ALTER TABLE public.education_library_items FORCE ROW LEVEL SECURITY;
+   565→DROP POLICY IF EXISTS education_institution_isolation ON public.education_library_items;
+   566→CREATE POLICY education_institution_isolation ON public.education_library_items
+   567→  USING (
+   568→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   569→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   570→  )
+   571→  WITH CHECK (
+   572→    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+   573→    AND institution_id = nullif(current_setting('app.education_institution_id', true), '')::uuid
+   574→  );
+   575→
+   576→DO $$ BEGIN
+   577→  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bazion_app') THEN
+   578→    GRANT SELECT, INSERT, UPDATE, DELETE ON
+   579→      public.education_study_centers,
+   580→      public.education_staff,
+   581→      public.education_courses,
+   582→      public.education_course_sections,
+   583→      public.education_applications,
+   584→      public.education_application_logs,
+   585→      public.education_enrollments,
+   586→      public.education_grades,
+   587→      public.education_grade_appeals,
+   588→      public.education_finance_transactions,
+   589→      public.education_library_items
+   590→    TO bazion_app;
+   591→  END IF;
+   592→END $$;
+   593→
