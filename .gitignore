@@ -67,3 +67,7 @@ db/
 .zscripts/
 /download/
 /Caddyfile
+
+# workspace uploads & agent records
+/upload/
+/agent-ctx/

@@ -271,7 +271,7 @@ async function main() {
   });
 
   // Projects & tasks
-  const proj = async (slug: string, name: string, description: string, status: string, pct: number, createdAgo: number, tasks: [string, string, string][][]) => {
+  const proj = async (slug: string, name: string, description: string, status: string, pct: number, createdAgo: number, tasks: [string, string, string][]) => {
     const row = await db.project.create({
       data: {
         tenantId: tenants[slug], name, description, status, completionPct: pct,
@@ -484,7 +484,7 @@ async function main() {
   }
 
   // Provisioning operations (saga view)
-  const ops: [string | null, string, string, string, string, string | null][] = [
+  const ops: [string | null, string, string, string, string | null, string | null][] = [
     [tenants["amani-interiors"], "website-business", "ORD-2026-0118", "PROVISIONING_HOSTING", "provision_hosting", "amaniinteriors.ke"],
     [tenants["pamoja-ngo"], "custom-portal", "ORD-2026-0114", "READY", null, "pamojango.org"],
     [tenants["safari-retail"], "ecommerce-business", "ORD-2026-0109", "READY", null, "safariretail.co.ke"],
@@ -504,7 +504,7 @@ async function main() {
   await db.notification.create({ data: { userId: users["admin@hkmministries.org"].id, type: "INVOICE_DUE", title: "Invoice overdue", message: "BW-2026-1006 is overdue. Settle to restore full service.", read: false, createdAt: daysAgo(5) } });
 
   // Audit log
-  const auditRows: [string, string, string, string, string, string][] = [
+  const auditRows: [string, string | null, string, string, string, string][] = [
     [ownerUser.id, tenants["global-mission"], "Anthony Gitau", "tenant.status_changed", "Tenant Global Mission For Christ → ACTIVE", "PROVISIONING→ACTIVE"],
     [users["registrar@bmi.ac.ke"].id, tenants["bmi-university"], "Dr. Alice Mwangi", "vault.secret_revealed", "Vault secret \"Daraja API production keys\" revealed", "vault"],
     [users["sales@safariretail.co.ke"].id, tenants["safari-retail"], "Cynthia Achieng", "invoice.paid", "Invoice BW-2026-1003 paid via MPESA", "billing"],
