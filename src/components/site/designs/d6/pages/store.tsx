@@ -365,7 +365,7 @@ export function StorePage() {
           <p className="text-sm md:text-base text-slate-300 max-w-3xl leading-relaxed">
             Follow our unified commercial sequence on one page: <strong>1. Website / App &amp; Add-Ons</strong> (bring your existing site or build a new one) &rarr;{" "}
             <strong>2. Domain Name</strong> (existing or new) &rarr; <strong>3. Managed Hosting</strong> &rarr;{" "}
-            <strong>4. Care Plan (Optional)</strong>, then configure your project in one guided flow.
+            <strong>4. Care Plan (Required)</strong>, then configure your project in one guided flow.
           </p>
         </div>
       </section>
@@ -857,8 +857,8 @@ export function StorePage() {
                   <div id="addons-panel" hidden={!openSections["addons"]}>
                     <div className="px-5 pb-5 pt-3 border-t border-slate-200/80">
                       <p className="text-xs text-slate-600 mb-4">
-                        Bolt feature modules (M-Pesa STK Push, Booking, SEO, Copywriting, Migration) onto your new or
-                        existing website.
+                        Bolt feature modules (M-Pesa STK Push, Booking, SEO, Copywriting) onto your new or
+                        existing website — and if you're moving hosts, migration to our hosting is always free.
                       </p>
                       {catalog.loading ? (
                         <div className="flex items-center gap-2 text-sm text-slate-500 py-6 justify-center">
@@ -1070,7 +1070,7 @@ export function StorePage() {
                                 name: dom.name,
                                 ...(domainNameInput.trim() ? { meta: domainNameInput.trim() } : {}),
                               });
-                              openWizard({ family: "ADDON", code: dom.code ?? dom.id });
+                              openWizard({ family: "DOMAIN", code: dom.code ?? dom.id });
                             }}
                             className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
                               isSelected
@@ -1277,7 +1277,7 @@ export function StorePage() {
                     onClick={() => openOnlyStep("plans")}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition-colors"
                   >
-                    Continue to Step 4: Care Plan (Optional) <ArrowRight className="h-3.5 w-3.5" />
+                    Continue to Step 4: Care Plan <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>

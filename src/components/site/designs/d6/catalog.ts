@@ -457,7 +457,8 @@ export const CATALOG_PRODUCT_ALIASES: Record<string, string> = {
   "addon-advanced-seo": "addon-seo-launch",
   "addon-seo-audit": "addon-seo-launch",
   copywriting: "addon-copy",
-  migration: "addon-migration",
+  // NOTE: no "migration" alias — migration is free with Bazion hosting and is
+  // never sold as a paid add-on (single source of truth: POLICIES.migration).
   "extra-revision": "addon-hours",
   "custom-api": "addon-pdf",
   multilingual: "addon-multilingual",
@@ -545,10 +546,10 @@ export const COMMERCIAL_FLOW_STEPS: CommercialFlowStep[] = [
     step: 4,
     id: "plans",
     title: "4. Website Care & Maintenance Plan",
-    shortTitle: "4. Care Plan (Optional)",
-    subtitle: "Optional ongoing updates, backups & priority developer hours — or stick with the included launch warranty.",
-    mandatory: false,
-    badgeLabel: "Step 4 · Optional",
+    shortTitle: "4. Care Plan (Required)",
+    subtitle: "Ongoing updates, backups, security & priority developer hours — every Bazion site ships with a care plan.",
+    mandatory: true,
+    badgeLabel: "Step 4 · Required",
   },
 ];
 
@@ -1048,7 +1049,6 @@ const ADDON_CATEGORY: Record<string, AddOnItem["category"]> = {
   "addon-seo-growth": "marketing",
   "addon-seo-authority": "marketing",
   "addon-copy": "marketing",
-  "addon-migration": "workflow",
   "addon-security": "workflow",
   "addon-speed": "workflow",
   "addon-rescue": "workflow",
@@ -2006,7 +2006,7 @@ export function buildServiceFamiliesData(
       {
         title: "Organizations Stuck on Bad Hosting",
         profile: "Suffering from constant downtime and slow cPanel servers",
-        fit: pkgPriceFit(a("addon-migration"), (p) => `Zero-Downtime Website Migration (${p}).`),
+        fit: "Zero-Downtime Website Migration — free with Bazion hosting.",
       },
       {
         title: "Companies with Security Concerns",
@@ -2022,14 +2022,15 @@ export function buildServiceFamiliesData(
     packages: [
       {
         id: "migration",
-        code: "addon-migration",
+        code: "website-existing",
         name: "Website & Database Migration",
-        priceKenya: kesPrice(a("addon-migration")),
-        priceIntl: usdPrice(a("addon-migration")),
+        priceKenya: "Free",
+        priceIntl: "Free",
+        badge: "Free with Hosting",
         pagesOrScale: "Full Site & DB",
         timeline: "24–48 hours",
         warranty: "Zero Downtime",
-        description: "Seamless migration of your website, database, files, and DNS from your old provider.",
+        description: "Zero-downtime migration of your website, database, files, and DNS to Bazion hosting — free with any hosting plan.",
         deliverables: [
           "Pre-migration backup and compatibility audit",
           "Zero-downtime file and database transfer",

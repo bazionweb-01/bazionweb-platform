@@ -143,13 +143,15 @@ function packageWizardPreselect(
 ): WizardPreselect {
   if (pkg.code) {
     const family =
-      familySlug === "specialized-services"
-        ? "ADDON"
-        : familySlug === "websites"
-          ? "WEBSITE"
-          : familySlug === "ecommerce"
-            ? "ECOMMERCE"
-            : "CUSTOM_SYSTEM";
+      pkg.code === "website-existing"
+        ? "WEBSITE" // free takeover + free migration path
+        : familySlug === "specialized-services"
+          ? "ADDON"
+          : familySlug === "websites"
+            ? "WEBSITE"
+            : familySlug === "ecommerce"
+              ? "ECOMMERCE"
+              : "CUSTOM_SYSTEM";
     return { family, code: pkg.code };
   }
   if (pkg.planName) {
@@ -297,7 +299,7 @@ function buildProductFamilies(offerings: CatalogOffering[], plans: CatalogPlan[]
   const store = chip("ecommerce-starter");
   const blueprint = chip("custom-blueprint");
   const portal = chip("custom-portal");
-  const migration = chip("addon-migration");
+  const security = chip("addon-security");
   const careEntry = cheapestCarePlan(plans);
 
   const prices: Record<string, { KE: string; GLOBAL: string }> = {
@@ -313,7 +315,10 @@ function buildProductFamilies(offerings: CatalogOffering[], plans: CatalogPlan[]
           GLOBAL: `Care from ${formatUsd(careEntry.priceMonthly)}/mo`,
         }
       : { KE: "Care plans on request", GLOBAL: "Care plans on request" },
-    specialized: { KE: `From ${migration.KE}`, GLOBAL: `From ${migration.GLOBAL}` },
+    specialized: {
+      KE: `Migration free · Interventions from ${security.KE}`,
+      GLOBAL: `Migration free · Interventions from ${security.GLOBAL}`,
+    },
   };
 
   return PRODUCT_FAMILY_CONTENT.map((family) => ({

@@ -353,7 +353,7 @@ export function PricingWizardSummary({
 
         {/* Builder hint (the legacy empty-cart guidance) */}
         <p className="text-xs text-slate-500 text-center py-3">
-          Start at Step 1 (Website/App), then pick your Domain (Step 2), Hosting (Step 3), and optional Care Plan (Step 4) — all configured in the guided builder.
+          Start at Step 1 (Website/App), then pick your Domain (Step 2), Hosting (Step 3), and Care Plan (Step 4) — the complete stack, configured in the guided builder.
         </p>
 
         {/* Schedule note (the legacy totals block) */}

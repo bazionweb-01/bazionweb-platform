@@ -627,7 +627,7 @@ export function ClientJourneyProgress({
               Unified Client Journey &amp; Mandatory Stack Flow:
             </span>
             <span className={cn("text-xs font-semibold hidden lg:inline", isDark ? "text-teal-300" : "text-teal-700")}>
-              1. Website &amp; Add-Ons (Required) → 2. Domain (Required) → 3. Hosting (Required) → 4. Care Plan (Optional)
+              1. Website &amp; Add-Ons (Required) → 2. Domain (Required) → 3. Hosting (Required) → 4. Care Plan (Required)
             </span>
           </div>
           <span

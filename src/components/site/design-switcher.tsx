@@ -57,7 +57,7 @@ export function DesignSwitcher() {
   }, []);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-[90] flex justify-center px-3">
+    <div data-design-switcher className="pointer-events-none fixed inset-x-0 bottom-3 z-[90] flex justify-center px-3">
       <AnimatePresence>
         {open ? (
           <motion.div

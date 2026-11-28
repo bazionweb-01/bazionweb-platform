@@ -486,3 +486,11 @@
     display: none;
   }
 }
+
+/* ─── One source of truth for overlays ───────────────────────────────────────
+ * While ANY modal dialog is open (project builder, auth, …) the floating
+ * design switcher must get out of the way — it sits at z-90 and would cover
+ * the dialog's Back/Next footer buttons on small screens. */
+body:has([data-slot="dialog-overlay"]) [data-design-switcher] {
+  display: none;
+}

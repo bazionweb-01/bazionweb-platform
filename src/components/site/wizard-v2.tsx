@@ -1,23 +1,32 @@
 "use client";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Project Builder — the 5-step customer flow wizard (best practice).
-//  1. Service        — one decision per step
-//  2. Package        — real prices, popular tier highlighted
-//  3. Add-ons        — grouped checkbox cards, skippable
-//  4. Your details   — ≤6 fields, inline validation, order bumps
-//  5. Review         — itemized summary + trust → submit → success screen
-// Extras: labeled clickable progress, sticky running summary (desktop rail /
-// mobile bar), localStorage persistence, M-Pesa & WhatsApp trust, <24h promise.
+// Project Builder v3 — the ONE customer flow wizard for the whole platform.
+//
+// Flow (one decision per step, zero dead ends):
+//  1. Website   — build new (site / store / system) or bring an existing site
+//  2. Package   — real prices (+ add-ons selectable right here)
+//  3. Setup     — the REQUIRED must-have stack: Domain (new or yours) ·
+//                 Hosting · Care plan — no business goes live half-ready
+//  4. Details   — ≤5 fields, inline validation
+//  5. Review    — itemized stack + totals → submit → success
+//
+// Rules baked in (single source of truth = data.ts):
+//  - Migration is ALWAYS free (POLICIES.migration) — never an add-on.
+//  - Every build ships with domain + hosting + care (MUST_HAVE_STACK).
+//  - Next/Back are ALWAYS reachable: Next is never a dead end — it validates
+//    and tells you exactly what to pick (scroll + highlight + toast).
+//  - Prices come from the same catalog every page uses — no contradictions.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { AnimatePresence, motion } from "framer-motion";
+import { toast } from "sonner";
 import {
-  Globe, ShoppingBag, Boxes, Server, ShieldCheck, Sparkles, HelpCircle,
+  Globe, ShoppingBag, Boxes, ShieldCheck, Sparkles, HelpCircle,
   Check, ChevronLeft, ChevronRight, X, ShieldCheck as TrustShield, MessageCircle,
-  Smartphone, Clock, BadgeCheck, PartyPopper, Loader2,
+  Smartphone, Clock, BadgeCheck, PartyPopper, Loader2, ArrowRightLeft,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -26,12 +35,12 @@ import { cn } from "@/lib/utils";
 import { useCatalog } from "@/hooks/use-catalog";
 import { BazionMark } from "@/components/shared/bits";
 import {
-  BRAND, WHATSAPP_URL, formatKes, priceLabel,
-  ADDON_GROUPS, WIZARD_BUMP_CODES,
+  WHATSAPP_URL, formatKes, priceLabel,
+  ADDON_GROUPS, POLICIES,
   type CatalogOffering, type CatalogPlan,
 } from "@/components/site/designs/data";
 
-// ─── Store ───────────────────────────────────────────────────────────────────
+// ─── Wizard open/close store (public API — unchanged for all designs) ───────
 
 export type WizardPreselect = { family?: string; code?: string; planName?: string };
 
@@ -49,7 +58,7 @@ export const useWizard = create<WizardStore>((set) => ({
   closeWizard: () => set({ open: false }),
 }));
 
-// ─── Per-design theme presets (wizard rides along with the active design) ────
+// ─── Per-design theme presets (wizard rides along with the active design) ──
 
 const THEMES: Record<number, { accent: string; accentFg: string; surface: "light" | "dark" }> = {
   1: { accent: "#1B4FC4", accentFg: "#ffffff", surface: "light" },
@@ -63,15 +72,23 @@ const THEMES: Record<number, { accent: string; accentFg: string; surface: "light
 // Design id store (owned by the switcher module, re-exported here for theming)
 import { useDesignId } from "@/components/site/design-switcher";
 
-// ─── Wizard state (persisted) ────────────────────────────────────────────────
+// ─── Builder state v3 (persisted) ─────────────────────────────────────────────
+
+type Intent = "BUILD" | "EXISTING" | "ADDONS" | "ADVICE";
+type BuildFamily = "WEBSITE" | "ECOMMERCE" | "CUSTOM_SYSTEM";
+type DomainMode = "NEW" | "EXISTING";
 
 interface Contact { name: string; phone: string; email: string; company: string; message: string }
 
 interface BuilderState {
-  step: number;
-  family: string | null;
-  offeringCode: string | null;
-  planName: string | null;
+  step: number; // 1-based index within stepsFor(intent)
+  intent: Intent | null;
+  buildFamily: BuildFamily | null;
+  offeringCode: string | null; // the build package (BUILD intent)
+  domainMode: DomainMode | null;
+  domainCode: string | null; // domain-coke | domain-com | domain-org (when NEW)
+  hostingPlan: string | null; // plan name
+  carePlan: string | null; // plan name
   billing: "MONTHLY" | "ANNUAL";
   addonCodes: string[];
   contact: Contact;
@@ -82,43 +99,59 @@ interface BuilderState {
 
 const EMPTY_CONTACT: Contact = { name: "", phone: "", email: "", company: "", message: "" };
 
-const useBuilder = create<BuilderState>((set) => ({
+const INITIAL: Omit<BuilderState, "patch" | "reset"> = {
   step: 1,
-  family: null,
+  intent: null,
+  buildFamily: null,
   offeringCode: null,
-  planName: null,
+  domainMode: null,
+  domainCode: null,
+  hostingPlan: null,
+  carePlan: null,
   billing: "MONTHLY",
   addonCodes: [],
   contact: EMPTY_CONTACT,
   reference: null,
+};
+
+const useBuilder = create<BuilderState>((set) => ({
+  ...INITIAL,
   patch: (p) => set(p),
-  reset: () =>
-    set({ step: 1, family: null, offeringCode: null, planName: null, billing: "MONTHLY", addonCodes: [], contact: EMPTY_CONTACT, reference: null }),
+  reset: () => set({ ...INITIAL }),
 }));
 
-const LS_KEY = "bz-builder-v2";
+const LS_KEY = "bz-builder-v3";
 
 function persist(s: BuilderState) {
   try {
     localStorage.setItem(
       LS_KEY,
       JSON.stringify({
-        step: s.step, family: s.family, offeringCode: s.offeringCode, planName: s.planName,
-        billing: s.billing, addonCodes: s.addonCodes, contact: s.contact,
+        step: s.step, intent: s.intent, buildFamily: s.buildFamily, offeringCode: s.offeringCode,
+        domainMode: s.domainMode, domainCode: s.domainCode, hostingPlan: s.hostingPlan,
+        carePlan: s.carePlan, billing: s.billing, addonCodes: s.addonCodes, contact: s.contact,
       })
     );
   } catch { /* private mode */ }
 }
 
-function restore(s: BuilderState) {
+function restore() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return;
     const d = JSON.parse(raw);
-    if (typeof d.step === "number" && d.step >= 1 && d.step <= 5) {
+    const steps = stepsFor(d.intent ?? null);
+    if (typeof d.step === "number" && d.step >= 1 && d.step <= steps.length) {
       useBuilder.setState({
-        step: d.step, family: d.family ?? null, offeringCode: d.offeringCode ?? null,
-        planName: d.planName ?? null, billing: d.billing === "ANNUAL" ? "ANNUAL" : "MONTHLY",
+        step: d.step,
+        intent: d.intent ?? null,
+        buildFamily: d.buildFamily ?? null,
+        offeringCode: d.offeringCode ?? null,
+        domainMode: d.domainMode ?? null,
+        domainCode: d.domainCode ?? null,
+        hostingPlan: d.hostingPlan ?? null,
+        carePlan: d.carePlan ?? null,
+        billing: d.billing === "ANNUAL" ? "ANNUAL" : "MONTHLY",
         addonCodes: Array.isArray(d.addonCodes) ? d.addonCodes : [],
         contact: { ...EMPTY_CONTACT, ...(d.contact ?? {}) },
       });
@@ -126,77 +159,131 @@ function restore(s: BuilderState) {
   } catch { /* corrupted */ }
 }
 
-// ─── Derived selection helpers ──────────────────────────────────────────────
+// ─── Steps per intent ────────────────────────────────────────────────────────
 
-const OFFER_FAMILIES = ["WEBSITE", "ECOMMERCE", "CUSTOM_SYSTEM"];
+function stepsFor(intent: Intent | null): string[] {
+  if (intent === "BUILD" || intent === "EXISTING") return ["Website", "Package", "Setup", "Details", "Review"];
+  if (intent === "ADDONS") return ["Website", "Add-ons", "Details", "Review"];
+  if (intent === "ADVICE") return ["Details", "Review"];
+  return ["Website"];
+}
 
-function selectedPackage(
-  family: string | null,
-  code: string | null,
-  planName: string | null,
-  offerings: CatalogOffering[],
-  plans: CatalogPlan[],
-  billing: "MONTHLY" | "ANNUAL"
-): { kind: "offering" | "plan" | null; offering?: CatalogOffering; plan?: CatalogPlan } {
-  if (family && OFFER_FAMILIES.includes(family)) {
-    const offering = offerings.find((o) => o.code === code && o.family === family);
-    return offering ? { kind: "offering", offering } : { kind: null };
+// ─── Preselect mapping (backward compatible with every design's CTAs) ────────
+// Codes/plan names are validated against the live catalog so a stale CTA can
+// never dead-end the flow — worst case the user simply re-picks.
+
+function applyPreselect(pre: WizardPreselect, offerings: CatalogOffering[], plans: CatalogPlan[]) {
+  const f = (pre.family ?? "").toUpperCase();
+  const s = useBuilder.getState();
+  const clear = { reference: null };
+
+  if (f === "WEBSITE" || f === "ECOMMERCE" || f === "CUSTOM_SYSTEM") {
+    // Takeover = the existing-site path (free audit + free migration).
+    if (pre.code === "website-existing") {
+      useBuilder.setState({ ...clear, intent: "EXISTING", step: 2 });
+      return;
+    }
+    const valid = pre.code
+      ? offerings.some((o) => o.code === pre.code && o.family === f)
+      : false;
+    useBuilder.setState({
+      ...clear,
+      intent: "BUILD",
+      buildFamily: f,
+      offeringCode: valid ? pre.code! : null,
+      step: 2,
+    });
+  } else if (f === "HOSTING" || f === "CARE") {
+    // Infra CTAs land on the must-haves step with the plan pre-checked.
+    const valid = pre.planName
+      ? plans.some((p) => p.name === pre.planName && p.family === f)
+      : false;
+    useBuilder.setState({
+      ...clear,
+      intent: "EXISTING",
+      ...(f === "HOSTING"
+        ? { hostingPlan: valid ? pre.planName! : null }
+        : { carePlan: valid ? pre.planName! : null }),
+      step: 3,
+    });
+  } else if (f === "DOMAIN") {
+    // "domain-connect" = connect your own; the rest are TLD registrations.
+    const code = pre.code ?? "";
+    const valid = offerings.some((o) => o.code === code && o.family === "DOMAIN");
+    useBuilder.setState({
+      ...clear,
+      intent: "EXISTING",
+      domainMode: !code || !valid ? null : code === "domain-connect" ? "EXISTING" : "NEW",
+      domainCode: valid && code !== "domain-connect" ? code : null,
+      step: 3,
+    });
+  } else if (f === "ADDON") {
+    const valid = pre.code ? offerings.some((o) => o.code === pre.code && o.family === "ADDON") : false;
+    useBuilder.setState({
+      ...clear,
+      intent: "ADDONS",
+      addonCodes: valid && pre.code && !s.addonCodes.includes(pre.code)
+        ? [...s.addonCodes, pre.code]
+        : s.addonCodes,
+      step: 2,
+    });
+  } else if (f === "ADVICE") {
+    useBuilder.setState({ ...clear, intent: "ADVICE", step: 1 });
+  } else {
+    useBuilder.setState(clear);
   }
-  if (family === "HOSTING" || family === "CARE") {
-    const plan = plans.find((p) => p.name === planName && p.family === family);
-    return plan ? { kind: "plan", plan } : { kind: null };
-  }
-  return { kind: null };
+}
+
+// ─── Derived helpers ─────────────────────────────────────────────────────────
+
+function buildPackage(s: BuilderState, offerings: CatalogOffering[]): CatalogOffering | null {
+  if (s.intent !== "BUILD" || !s.offeringCode) return null;
+  return offerings.find((o) => o.code === s.offeringCode && o.family === s.buildFamily) ?? null;
 }
 
 export interface Totals {
-  oneTime: number;   // KES, first payment
-  monthly: number;   // KES / month (recurring)
-  yearly: number;    // KES / year (recurring)
-  hasQuote: boolean; // any quote-based line item
+  oneTime: number;
+  monthly: number;
+  yearly: number;
+  hasQuote: boolean;
 }
 
-function computeTotals(
-  family: string | null, code: string | null, planName: string | null,
-  billing: "MONTHLY" | "ANNUAL",
-  addonCodes: string[],
-  offerings: CatalogOffering[], plans: CatalogPlan[]
-): Totals {
+function computeTotals(s: BuilderState, offerings: CatalogOffering[], plans: CatalogPlan[]): Totals {
   let oneTime = 0, monthly = 0, yearly = 0, hasQuote = false;
-  const pkg = selectedPackage(family, code, planName, offerings, plans, billing);
-  if (pkg.kind === "offering" && pkg.offering) {
-    const o = pkg.offering;
-    if (o.billingPeriod === "quote" || o.priceKes === null) hasQuote = true;
-    else if (o.billingPeriod === "one-time") oneTime += o.priceKes;
+  const add = (o?: CatalogOffering | null) => {
+    if (!o) return;
+    if (o.billingPeriod === "quote" || o.priceKes === null) { hasQuote = true; return; }
+    if (o.billingPeriod === "one-time") oneTime += o.priceKes;
     else if (o.billingPeriod === "month") monthly += o.priceKes;
     else if (o.billingPeriod === "year") yearly += o.priceKes;
-  } else if (pkg.kind === "plan" && pkg.plan) {
-    const p = pkg.plan;
-    if (billing === "ANNUAL") yearly += p.priceAnnualKes;
-    else monthly += p.priceMonthlyKes;
+  };
+
+  add(buildPackage(s, offerings)); // build package (EXISTING takeover is free)
+
+  if (s.domainMode === "NEW" && s.domainCode) add(offerings.find((o) => o.code === s.domainCode)); // /year
+
+  const mustHaves = s.intent === "BUILD" || s.intent === "EXISTING";
+  if (mustHaves && s.hostingPlan) {
+    const p = plans.find((x) => x.name === s.hostingPlan && x.family === "HOSTING");
+    if (p) { if (s.billing === "ANNUAL") yearly += p.priceAnnualKes; else monthly += p.priceMonthlyKes; }
   }
-  for (const c of addonCodes) {
-    const a = offerings.find((o) => o.code === c);
-    if (!a) continue;
-    if (a.billingPeriod === "quote" || a.priceKes === null) { hasQuote = true; continue; }
-    if (a.billingPeriod === "one-time") oneTime += a.priceKes;
-    else if (a.billingPeriod === "month") monthly += a.priceKes;
-    else if (a.billingPeriod === "year") yearly += a.priceKes;
+  if (mustHaves && s.carePlan) {
+    const p = plans.find((x) => x.name === s.carePlan && x.family === "CARE");
+    if (p) { if (s.billing === "ANNUAL") yearly += p.priceAnnualKes; else monthly += p.priceMonthlyKes; }
   }
+
+  for (const c of s.addonCodes) add(offerings.find((o) => o.code === c));
   return { oneTime, monthly, yearly, hasQuote };
 }
 
 // ─── The dialog ───────────────────────────────────────────────────────────────
 
-const STEPS = ["Service", "Package", "Add-ons", "Details", "Review"];
-
-const SERVICE_TILES: { family: string; title: string; blurb: string; icon: typeof Globe }[] = [
-  { family: "WEBSITE", title: "Website", blurb: "Marketing & CMS sites", icon: Globe },
-  { family: "ECOMMERCE", title: "Online Store", blurb: "M-Pesa checkout & inventory", icon: ShoppingBag },
-  { family: "CUSTOM_SYSTEM", title: "Custom System", blurb: "Portals, school & church systems", icon: Boxes },
-  { family: "HOSTING", title: "Hosting", blurb: "Managed, fast, 99.9% uptime", icon: Server },
-  { family: "CARE", title: "Care Plan", blurb: "Updates, security, support", icon: ShieldCheck },
-  { family: "ADDON", title: "Add-ons Only", blurb: "SEO, branding, integrations", icon: Sparkles },
+const SERVICE_TILES: { intent: Intent; family: BuildFamily | null; title: string; blurb: string; icon: typeof Globe }[] = [
+  { intent: "BUILD", family: "WEBSITE", title: "New website", blurb: "Marketing & CMS sites", icon: Globe },
+  { intent: "BUILD", family: "ECOMMERCE", title: "Online store", blurb: "M-Pesa checkout & inventory", icon: ShoppingBag },
+  { intent: "BUILD", family: "CUSTOM_SYSTEM", title: "Custom system", blurb: "Portals, school & church systems", icon: Boxes },
+  { intent: "EXISTING", family: null, title: "I have a website", blurb: "Free audit & free migration", icon: ShieldCheck },
+  { intent: "ADDONS", family: null, title: "Add-ons only", blurb: "SEO, branding, integrations", icon: Sparkles },
 ];
 
 export function WizardHost() {
@@ -204,57 +291,57 @@ export function WizardHost() {
   const designId = useDesignId();
   const theme = THEMES[designId] ?? THEMES[1];
   const catalog = useCatalog();
+  const { offerings, plans, loading } = catalog;
   const builder = useBuilder();
-  const { offerings, plans } = catalog;
+  const [submitting, setSubmitting] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const hydrated = useRef(false);
   useEffect(() => {
     if (!hydrated.current) {
       hydrated.current = true;
-      restore(useBuilder.getState());
+      restore();
     }
   }, []);
 
-  // Apply preselect whenever the wizard is opened
+  // Apply preselect whenever the wizard is opened.
   useEffect(() => {
     if (!open) return;
     const s = useBuilder.getState();
-    if (pre.family) {
-      const next: Partial<BuilderState> = { family: pre.family };
-      if (pre.code) { next.offeringCode = pre.code; next.planName = null; }
-      if (pre.planName) { next.planName = pre.planName; next.offeringCode = null; }
-      next.step = pre.code || pre.planName ? (pre.family === "ADDON" ? 3 : 2) : 2;
-      useBuilder.setState(next);
-    }
-    if (s.reference) useBuilder.setState({ reference: null, step: s.step > 5 ? 2 : s.step });
-  }, [open, pre]);
+    applyPreselect(pre, offerings, plans);
+    if (s.reference) useBuilder.setState({ reference: null });
+  }, [open, pre, offerings, plans]);
 
   useEffect(() => {
     if (open) persist(useBuilder.getState());
-  }, [open, builder.step, builder.family, builder.offeringCode, builder.planName, builder.billing, builder.addonCodes, builder.contact]);
+  }, [open, builder.step, builder.intent, builder.buildFamily, builder.offeringCode, builder.domainMode,
+    builder.domainCode, builder.hostingPlan, builder.carePlan, builder.billing, builder.addonCodes, builder.contact]);
 
+  const steps = stepsFor(builder.intent);
+  const stepIdx = Math.min(builder.step, steps.length); // clamped 1-based
   const totals = useMemo(
-    () => computeTotals(builder.family, builder.offeringCode, builder.planName, builder.billing, builder.addonCodes, offerings, plans),
-    [builder.family, builder.offeringCode, builder.planName, builder.billing, builder.addonCodes, offerings, plans]
+    () => computeTotals(builder, offerings, plans),
+    [builder, offerings, plans]
   );
 
-  const canContinue = (() => {
-    if (builder.step === 1) return !!builder.family;
-    if (builder.step === 2) return builder.family === "ADDON" ? true : !!(builder.offeringCode || builder.planName);
-    if (builder.step === 3) return true;
-    if (builder.step === 4) return !!errorsFor(builder.contact).ok;
-    return true;
-  })();
+  // ── Navigation: Next is NEVER a dead end — it validates with feedback. ──
+  function ping(block: string, msg: string) {
+    setFlash(block);
+    document.getElementById(`wz-${block}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    toast.error(msg);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 1800);
+  }
 
-  const [submitting, setSubmitting] = useState(false);
   async function submitLead() {
     if (submitting) return;
     setSubmitting(true);
     try {
       const s = useBuilder.getState();
-      await submitLeadImpl(s.family, s.offeringCode, s.planName, s.billing, s.addonCodes, s.contact, offerings, plans);
+      await submitLeadImpl(s, offerings, plans);
     } catch {
-      import("sonner").then(({ toast }) => toast.error("Something went wrong — please try again or WhatsApp us."));
+      toast.error("Something went wrong — please try again or WhatsApp us.");
     } finally {
       setSubmitting(false);
     }
@@ -262,17 +349,58 @@ export function WizardHost() {
 
   function goNext() {
     const s = useBuilder.getState();
-    if (s.step === 1 && s.family === "ADDON") { s.patch({ step: 3 }); return; }
-    s.patch({ step: Math.min(5, s.step + 1) });
+    const label = stepsFor(s.intent)[s.step - 1];
+
+    // ── Step 1 (Website): needs an intent ──
+    if (label === "Website") {
+      if (!s.intent) { ping("website", "Pick what you need to continue."); return; }
+    }
+
+    // ── Package (BUILD): a package is required ──
+    if (label === "Package" && s.intent === "BUILD") {
+      if (!s.offeringCode) { ping("package", "Choose a package to continue."); return; }
+    }
+
+    // ── Add-ons (ADDONS): at least one add-on ──
+    if (label === "Add-ons" && s.intent === "ADDONS") {
+      if (!s.addonCodes.length) { ping("addons", "Pick at least one add-on to continue."); return; }
+    }
+
+    // ── Setup: the required must-have stack (domain · hosting · care) ──
+    if (label === "Setup") {
+      if (!s.domainMode || (s.domainMode === "NEW" && !s.domainCode)) { ping("domain", "Choose your domain to continue."); return; }
+      if (!s.hostingPlan) { ping("hosting", "Choose a hosting plan to continue."); return; }
+      if (!s.carePlan) { ping("care", "Choose a care plan to continue."); return; }
+    }
+
+    // ── Details: inline validation + focus first invalid field ──
+    if (label === "Details") {
+      const errs = errorsFor(s.contact);
+      if (!errs.ok) {
+        const first = errs.name ? "name" : errs.phone ? "phone" : "email";
+        document.getElementById(`wz-field-${first}`)?.focus();
+        ping("details", errs.name ?? errs.phone ?? errs.email ?? "Check your details.");
+        return;
+      }
+    }
+
+    if (label === "Review") { void submitLead(); return; }
+    s.patch({ step: Math.min(stepsFor(s.intent).length, s.step + 1) });
   }
+
   function goBack() {
     const s = useBuilder.getState();
-    if (s.step === 3 && s.family === "ADDON") { s.patch({ step: 1 }); return; }
-    s.patch({ step: Math.max(1, s.step - 1) });
+    if (s.step > 1) s.patch({ step: s.step - 1 });
   }
 
   const isDark = theme.surface === "dark";
-  void builder;
+  const hasReference = !!builder.reference;
+  const nextLabel = (() => {
+    const label = steps[stepIdx - 1];
+    if (label === "Review") return submitting ? "Submitting…" : "Submit request";
+    if (label === "Website") return builder.intent ? "Continue" : "Choose your website";
+    return "Continue";
+  })();
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) closeWizard(); }}>
@@ -285,8 +413,9 @@ export function WizardHost() {
         }}
         data-surface={theme.surface}
       >
-        {/* main column */}
-        <div className={cn("flex min-w-0 flex-col", isDark ? "bg-[#0B1322] text-slate-100" : "bg-white text-slate-900")}>
+        {/* main column — min-h-0 lets the grid shrink it so the footer (Back/Next)
+            always stays pinned inside the dialog on ANY viewport height */}
+        <div className={cn("flex min-h-0 min-w-0 flex-col", isDark ? "bg-[#0B1322] text-slate-100" : "bg-white text-slate-900")}>
           <header className={cn("flex items-center gap-3 border-b px-5 py-4 sm:px-7", isDark ? "border-white/10" : "border-slate-200/80")}>
             <BazionMark size={30} tone={isDark ? "dark" : "light"} />
             <div className="min-w-0">
@@ -307,14 +436,14 @@ export function WizardHost() {
             </button>
           </header>
 
-          {/* progress */}
+          {/* progress — clickable for any visited step */}
           <div className={cn("border-b px-5 py-3 sm:px-7", isDark ? "border-white/10" : "border-slate-200/80")}>
             <div className="flex items-center gap-1 sm:gap-2" role="tablist" aria-label="Builder steps">
-              {STEPS.map((label, i) => {
+              {steps.map((label, i) => {
                 const n = i + 1;
-                const done = n < builder.step || (!!builder.reference && n <= 5);
-                const active = n === builder.step && !builder.reference;
-                const clickable = n < builder.step && !builder.reference;
+                const done = n < stepIdx || hasReference;
+                const active = n === stepIdx && !hasReference;
+                const clickable = n < stepIdx && !hasReference;
                 return (
                   <button
                     key={label}
@@ -332,8 +461,7 @@ export function WizardHost() {
                     <span
                       className={cn(
                         "grid size-5 shrink-0 place-items-center rounded-full border text-[10px] font-semibold",
-                        active && "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]",
-                        done && "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]",
+                        (active || done) && "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]",
                         !active && !done && (isDark ? "border-slate-700 text-slate-500" : "border-slate-300 text-slate-400")
                       )}
                     >
@@ -350,7 +478,7 @@ export function WizardHost() {
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-7">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
-                key={builder.reference ? "success" : builder.step}
+                key={builder.reference ? "success" : `${builder.intent}-${stepIdx}`}
                 initial={{ opacity: 0, x: 14 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -14 }}
@@ -362,23 +490,25 @@ export function WizardHost() {
                     isDark={isDark}
                     onDone={() => { builder.reset(); closeWizard(); }}
                   />
-                ) : builder.step === 1 ? (
-                  <StepService isDark={isDark} />
-                ) : builder.step === 2 ? (
-                  <StepPackage isDark={isDark} />
-                ) : builder.step === 3 ? (
-                  <StepAddons isDark={isDark} />
-                ) : builder.step === 4 ? (
-                  <StepDetails isDark={isDark} />
+                ) : steps[stepIdx - 1] === "Website" ? (
+                  <StepWebsite isDark={isDark} flash={flash} offerings={offerings} plans={plans} />
+                ) : steps[stepIdx - 1] === "Package" ? (
+                  <StepPackage isDark={isDark} flash={flash} loading={loading} offerings={offerings} />
+                ) : steps[stepIdx - 1] === "Add-ons" ? (
+                  <StepAddonsOnly isDark={isDark} flash={flash} loading={loading} offerings={offerings} />
+                ) : steps[stepIdx - 1] === "Setup" ? (
+                  <StepSetup isDark={isDark} flash={flash} loading={loading} offerings={offerings} plans={plans} />
+                ) : steps[stepIdx - 1] === "Details" ? (
+                  <StepDetails isDark={isDark} flash={flash} />
                 ) : (
-                  <StepReview isDark={isDark} totals={totals} />
+                  <StepReview isDark={isDark} totals={totals} offerings={offerings} plans={plans} />
                 )}
               </motion.div>
             </AnimatePresence>
           </div>
 
-          {/* footer */}
-          {!builder.reference && (
+          {/* footer — Back + Next are ALWAYS reachable */}
+          {!hasReference && (
             <footer className={cn("flex items-center gap-2 border-t px-5 py-3.5 sm:px-7", isDark ? "border-white/10" : "border-slate-200/80")}>
               <a
                 href={WHATSAPP_URL}
@@ -392,9 +522,10 @@ export function WizardHost() {
                 <MessageCircle size={14} className="text-emerald-500" /> Not sure? Chat on WhatsApp
               </a>
               <div className="ml-auto flex items-center gap-2">
-                {builder.step > 1 && (
+                {stepIdx > 1 && (
                   <button
                     onClick={goBack}
+                    aria-label="Go back one step"
                     className={cn(
                       "inline-flex items-center gap-1 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
                       isDark ? "text-slate-300 hover:bg-white/10" : "text-slate-600 hover:bg-slate-100"
@@ -404,20 +535,20 @@ export function WizardHost() {
                   </button>
                 )}
                 <button
-                  onClick={() => { if (builder.step === 5) void submitLead(); else goNext(); }}
-                  disabled={!canContinue || submitting}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--wz-accent)] px-4 py-2 text-sm font-semibold text-[color:var(--wz-accent-fg)] shadow-sm transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                  onClick={goNext}
+                  disabled={submitting || (loading && needsCatalog(steps[stepIdx - 1]))}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--wz-accent)] px-4 py-2 text-sm font-semibold text-[color:var(--wz-accent-fg)] shadow-sm transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-wait disabled:opacity-40"
                 >
-                  {submitting ? <Loader2 size={15} className="animate-spin" /> : null}
-                  {builder.step === 5 ? "Submit request" : builder.step === 1 ? "Choose package" : "Continue"}
-                  {builder.step !== 5 && <ChevronRight size={15} />}
+                  {(submitting || (loading && needsCatalog(steps[stepIdx - 1]))) && <Loader2 size={15} className="animate-spin" />}
+                  {nextLabel}
+                  {steps[stepIdx - 1] !== "Review" && <ChevronRight size={15} />}
                 </button>
               </div>
             </footer>
           )}
 
           {/* mobile running total bar */}
-          {!builder.reference && builder.step >= 2 && (
+          {!hasReference && stepIdx >= 2 && (
             <div
               className={cn(
                 "flex items-center justify-between gap-2 border-t px-5 py-2.5 text-xs sm:px-7 lg:hidden",
@@ -432,11 +563,11 @@ export function WizardHost() {
         {/* desktop summary rail */}
         <aside
           className={cn(
-            "hidden flex-col border-l lg:flex",
+            "hidden min-h-0 flex-col overflow-y-auto border-l lg:flex",
             isDark ? "border-white/10 bg-[#0E1730]" : "border-slate-200/80 bg-slate-50"
           )}
         >
-          <SummaryRail isDark={isDark} totals={totals} />
+          <SummaryRail isDark={isDark} totals={totals} offerings={offerings} plans={plans} />
         </aside>
       </DialogContent>
     </Dialog>
@@ -444,18 +575,33 @@ export function WizardHost() {
 
   // ── nested step views (close over builder state) ──
 
-  function StepService({ isDark }: { isDark: boolean }) {
+  function StepWebsite({ isDark, flash, offerings, plans }: { isDark: boolean; flash: string | null; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+    function pick(t: (typeof SERVICE_TILES)[number]) {
+      builder.patch({
+        intent: t.intent,
+        buildFamily: t.family,
+        offeringCode: t.intent === "BUILD" ? null : builder.offeringCode,
+        step: 2, // selecting IS advancing — zero extra clicks
+      });
+    }
     return (
-      <div>
-        <StepHeading isDark={isDark} title="What do you need?" sub="One decision at a time — start with the service." />
+      <div id="wz-website" className={cn("rounded-2xl", flash === "website" && "animate-pulse ring-2 ring-rose-400")}>
+        <StepHeading
+          isDark={isDark}
+          title="What are we building?"
+          sub="Every business needs the same four things — website, domain, hosting, care. Start with the website."
+        />
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {SERVICE_TILES.map((t) => {
-            const active = builder.family === t.family;
-            const from = familyMin(t.family, offerings, plans);
+            const active =
+              builder.intent === t.intent &&
+              (t.intent !== "BUILD" || builder.buildFamily === t.family);
+            const from = t.family ? familyMin(t.family, offerings, plans) : t.intent === "ADDONS" ? familyMin("ADDON", offerings, plans) : "";
             return (
               <button
-                key={t.family}
-                onClick={() => builder.patch({ family: t.family, offeringCode: null, planName: null })}
+                key={t.title}
+                onClick={() => pick(t)}
+                aria-pressed={active}
                 className={cn(
                   "flex items-center gap-3.5 rounded-xl border p-3.5 text-left transition-all",
                   active
@@ -476,15 +622,17 @@ export function WizardHost() {
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold">{t.title}</span>
                   <span className={cn("block truncate text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-                    {from ? `${t.blurb} · ${from}` : t.blurb}
+                    {t.intent === "EXISTING" ? "Free audit · free migration" : t.blurb}
+                    {from && !active ? ` · ${from}` : ""}
                   </span>
                 </span>
+                {active && <Check size={16} className="ml-auto shrink-0 text-[color:var(--wz-accent)]" />}
               </button>
             );
           })}
         </div>
         <button
-          onClick={() => builder.patch({ family: "ADVICE", offeringCode: null, planName: null, step: 4 })}
+          onClick={() => builder.patch({ intent: "ADVICE", step: 1 })}
           className={cn(
             "mt-3 flex w-full items-center gap-3 rounded-xl border border-dashed p-3.5 text-left transition-colors",
             isDark ? "border-white/15 hover:bg-white/5" : "border-slate-300 hover:bg-slate-50"
@@ -493,96 +641,80 @@ export function WizardHost() {
           <HelpCircle size={19} className={isDark ? "text-slate-400" : "text-slate-500"} />
           <span className="text-sm">
             <span className="font-semibold">Not sure? Advise me — free consultation.</span>{" "}
-            <span className={isDark ? "text-slate-400" : "text-slate-500"}>Skip straight to details; we&apos;ll recommend the right package.</span>
+            <span className={isDark ? "text-slate-400" : "text-slate-500"}>Skip straight to details; we&apos;ll recommend the right stack.</span>
           </span>
         </button>
       </div>
     );
   }
 
-  function StepPackage({ isDark }: { isDark: boolean }) {
-    if (builder.family === "ADDON") {
+  function StepPackage({ isDark, flash, loading, offerings }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[] }) {
+    const s = builder;
+    if (s.intent === "EXISTING") {
+      // Existing site — takeover is free: audit + free migration, then pick care in Setup.
       return (
-        <div className={cn("rounded-xl border p-6 text-center", isDark ? "border-white/10" : "border-slate-200")}>
-          <p className="text-sm font-medium">Add-ons only — head to the next step</p>
-          <p className={cn("mt-1 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-            Pick from 40+ add-ons, then leave your details for an itemized quote.
-          </p>
+        <div>
+          <StepHeading
+            isDark={isDark}
+            title="Your site, taken over"
+            sub="Free audit, free migration, zero downtime — you keep your content and your domain."
+          />
+          <div className={cn("rounded-xl border p-4", isDark ? "border-white/10 bg-white/[0.03]" : "border-slate-200 bg-slate-50")}>
+            <div className="flex items-start gap-3">
+              <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-500")}>
+                <ArrowRightLeft size={19} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Existing Site Takeover — free</p>
+                <p className={cn("mt-0.5 text-xs leading-relaxed", isDark ? "text-slate-400" : "text-slate-500")}>
+                  {POLICIES.migration.body} Next you&apos;ll pick your domain, hosting and care plan.
+                </p>
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {["Compatibility & DNS audit", "Zero-downtime migration", "SSL readiness check", "24–48h typical switch"].map((f) => (
+                    <li key={f} className={cn("rounded-full px-2 py-0.5 text-[10.5px]", isDark ? "bg-white/8 text-slate-300" : "bg-white text-slate-600")}>
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+          <AddonPicker isDark={isDark} loading={loading} offerings={offerings} />
         </div>
       );
     }
-    const isPlanFamily = builder.family === "HOSTING" || builder.family === "CARE";
-    const offerList = offerings.filter((o) => o.family === builder.family);
-    const planList = plans.filter((p) => p.family === builder.family);
 
+    if (s.intent === "ADDONS") {
+      return <StepAddonsOnly isDark={isDark} flash={flash} loading={loading} offerings={offerings} />;
+    }
+
+    // BUILD — choose the package; add-ons selectable right here.
+    const list = offerings.filter((o) => o.family === s.buildFamily && o.code !== "website-existing");
     return (
       <div>
-        <StepHeading
-          isDark={isDark}
-          title={isPlanFamily ? "Choose your plan" : "Choose your package"}
-          sub={isPlanFamily ? "Switch or cancel anytime. Annual saves 2 months." : "Prices are final — no hidden costs."}
-        />
-        {isPlanFamily && (
-          <div className={cn("mb-4 inline-flex rounded-xl p-1", isDark ? "bg-white/5" : "bg-slate-100")}>
-            {(["MONTHLY", "ANNUAL"] as const).map((b) => (
-              <button
-                key={b}
-                onClick={() => builder.patch({ billing: b })}
-                className={cn(
-                  "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                  builder.billing === b
-                    ? "bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]"
-                    : isDark ? "text-slate-400" : "text-slate-500"
-                )}
-              >
-                {b === "MONTHLY" ? "Monthly" : "Annual · 2 months free"}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className={cn("grid gap-2.5", offerList.length > 3 || planList.length > 3 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
-          {isPlanFamily
-            ? planList.map((p) => {
-                const active = builder.planName === p.name;
-                const price = builder.billing === "ANNUAL" ? p.priceAnnualKes : p.priceMonthlyKes;
-                return (
-                  <button
-                    key={p.name}
-                    onClick={() => builder.patch({ planName: p.name })}
-                    className={cn(
-                      "relative rounded-xl border p-4 text-left transition-all",
-                      active
-                        ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06] ring-1 ring-[color:var(--wz-accent)]"
-                        : isDark ? "border-white/10 hover:border-white/25" : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
-                    )}
-                  >
-                    {p.tier === "GROWTH" && (
-                      <span className="absolute -top-2 right-3 rounded-full bg-[color:var(--wz-accent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[color:var(--wz-accent-fg)]">
-                        Most popular
-                      </span>
-                    )}
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-sm font-semibold">{p.name}</p>
-                      <p className="text-sm font-bold">
-                        {formatKes(price)}
-                        <span className={cn("text-[11px] font-medium", isDark ? "text-slate-400" : "text-slate-500")}>
-                          {builder.billing === "ANNUAL" ? "/year" : "/month"}
-                        </span>
-                      </p>
-                    </div>
-                    <p className={cn("mt-1 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-                      {p.uptimeSla} uptime · P1 in {p.p1ResponseMinutes}m · {p.maxBackupRetention}d backups
-                      {p.hasMaintenance ? " · maintenance included" : ""}
-                    </p>
-                  </button>
-                );
-              })
-            : offerList.map((o) => {
-                const active = builder.offeringCode === o.code;
+        <div
+          id="wz-package"
+          className={cn(
+            "rounded-2xl",
+            flash === "package" && "animate-pulse ring-2 ring-rose-400"
+          )}
+        >
+          <StepHeading
+            isDark={isDark}
+            title="Choose your package"
+            sub="Prices are final — no hidden costs. Add-ons are optional and selectable below."
+          />
+          {loading && !list.length ? (
+            <PackageSkeleton isDark={isDark} />
+          ) : (
+            <div className={cn("grid gap-2.5", list.length > 3 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
+              {list.map((o) => {
+                const active = s.offeringCode === o.code;
                 return (
                   <button
                     key={o.code}
                     onClick={() => builder.patch({ offeringCode: o.code })}
+                    aria-pressed={active}
                     className={cn(
                       "relative rounded-xl border p-4 text-left transition-all",
                       active
@@ -621,12 +753,28 @@ export function WizardHost() {
                   </button>
                 );
               })}
+            </div>
+          )}
         </div>
+        <AddonPicker isDark={isDark} loading={loading} offerings={offerings} />
       </div>
     );
   }
 
-  function StepAddons({ isDark }: { isDark: boolean }) {
+  function StepAddonsOnly({ isDark, flash, loading, offerings }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[] }) {
+    return (
+      <div id="wz-addons" className={cn("rounded-2xl", flash === "addons" && "animate-pulse ring-2 ring-rose-400")}>
+        <StepHeading
+          isDark={isDark}
+          title="Pick your add-ons"
+          sub="Your site stays where it is — we deliver these on your current setup. Need hosting or a care plan too? Mention it in the notes."
+        />
+        <AddonPicker isDark={isDark} loading={loading} offerings={offerings} embedded />
+      </div>
+    );
+  }
+
+  function AddonPicker({ isDark, loading, offerings, embedded }: { isDark: boolean; loading: boolean; offerings: CatalogOffering[]; embedded?: boolean }) {
     const groups = ADDON_GROUPS.map((g) => ({
       ...g,
       items: g.codes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[],
@@ -639,13 +787,17 @@ export function WizardHost() {
       });
     }
 
+    if (loading && !groups.some((g) => g.items.length)) {
+      return <PackageSkeleton isDark={isDark} />;
+    }
+
     return (
-      <div>
-        <StepHeading
-          isDark={isDark}
-          title="Power it up with add-ons"
-          sub="Optional — most people add a domain and analytics. You can always add more later."
-        />
+      <div className={embedded ? "" : "mt-6"}>
+        {!embedded && (
+          <p className={cn("mb-2 text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
+            Power it up — optional add-ons
+          </p>
+        )}
         <div className="space-y-5">
           {groups.map((g) => (
             <section key={g.id}>
@@ -693,25 +845,176 @@ export function WizardHost() {
     );
   }
 
-  function StepDetails({ isDark }: { isDark: boolean }) {
-    const c = builder.contact;
-    const errs = errorsFor(c);
-    const bumps = WIZARD_BUMP_CODES
-      .map((code) => offerings.find((o) => o.code === code))
-      .filter((o): o is CatalogOffering => !!o && !builder.addonCodes.includes(o.code));
+  function RequiredChip() {
+    return (
+      <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-500">
+        Required
+      </span>
+    );
+  }
 
-    function bump(o: CatalogOffering) {
-      builder.patch({ addonCodes: [...builder.addonCodes, o.code] });
-    }
+  function StepSetup({ isDark, flash, loading, offerings, plans }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+    const s = builder;
+    const domains = offerings.filter((o) => o.family === "DOMAIN" && o.code !== "domain-connect");
+    const hosting = plans.filter((p) => p.family === "HOSTING");
+    const care = plans.filter((p) => p.family === "CARE");
+
+    const blockCls = (id: string) =>
+      cn("rounded-2xl", flash === id && "animate-pulse ring-2 ring-rose-400");
 
     return (
       <div>
-        <StepHeading isDark={isDark} title="Your details" sub="We reply within 24 hours with a confirmation and next steps." />
+        <StepHeading
+          isDark={isDark}
+          title="The complete stack"
+          sub={POLICIES.stack.body}
+        />
+
+        {/* billing toggle — shared by hosting + care */}
+        <div className={cn("mb-5 inline-flex rounded-xl p-1", isDark ? "bg-white/5" : "bg-slate-100")}>
+          {(["MONTHLY", "ANNUAL"] as const).map((b) => (
+            <button
+              key={b}
+              onClick={() => builder.patch({ billing: b })}
+              aria-pressed={s.billing === b}
+              className={cn(
+                "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                s.billing === b
+                  ? "bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]"
+                  : isDark ? "text-slate-400" : "text-slate-500"
+              )}
+            >
+              {b === "MONTHLY" ? "Monthly" : "Annual · 2 months free"}
+            </button>
+          ))}
+        </div>
+
+        {/* ── 1. Domain (required — register new or connect yours) ── */}
+        <section id="wz-domain" className={blockCls("domain")}>
+          <header className="mb-2 flex items-center gap-2">
+            <h4 className="text-sm font-bold tracking-tight">1. Domain</h4>
+            <RequiredChip />
+          </header>
+          <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+            Register a new one, or connect the domain you already own — free either way to point at Bazion.
+          </p>
+          {loading && !domains.length ? (
+            <PackageSkeleton isDark={isDark} />
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {domains.map((d) => (
+                <OptionCard
+                  key={d.code}
+                  isDark={isDark}
+                  active={s.domainMode === "NEW" && s.domainCode === d.code}
+                  title={d.name}
+                  sub={d.tagline}
+                  price={`${formatKes(d.priceKes ?? 0)}/yr`}
+                  badge={d.popular ? "Best for Kenya" : undefined}
+                  onClick={() => builder.patch({ domainMode: "NEW", domainCode: d.code })}
+                />
+              ))}
+              <OptionCard
+                isDark={isDark}
+                active={s.domainMode === "EXISTING"}
+                title="I already own a domain"
+                sub="Keep your address — we point DNS & SSL"
+                price="Free"
+                onClick={() => builder.patch({ domainMode: "EXISTING", domainCode: null })}
+              />
+            </div>
+          )}
+        </section>
+
+        {/* ── 2. Hosting (required — managed by Bazion) ── */}
+        <section id="wz-hosting" className={cn("mt-5", blockCls("hosting"))}>
+          <header className="mb-2 flex items-center gap-2">
+            <h4 className="text-sm font-bold tracking-tight">2. Managed hosting</h4>
+            <RequiredChip />
+          </header>
+          <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+            Sites we build and care for run on our managed cloud — that&apos;s how we guarantee uptime, speed and support.
+          </p>
+          {s.intent === "EXISTING" && (
+            <p className="mb-2.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-600 dark:text-emerald-400">
+              <ArrowRightLeft size={13} /> {POLICIES.migration.short} — {POLICIES.migration.label}. No data lost.
+            </p>
+          )}
+          {loading && !hosting.length ? (
+            <PackageSkeleton isDark={isDark} />
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {hosting.map((p) => (
+                <OptionCard
+                  key={p.name}
+                  isDark={isDark}
+                  active={s.hostingPlan === p.name}
+                  title={p.name}
+                  sub={`${p.uptimeSla} uptime · P1 in ${p.p1ResponseMinutes}m · ${p.maxBackupRetention}d backups`}
+                  price={s.billing === "ANNUAL" ? `${formatKes(p.priceAnnualKes)}/yr` : `${formatKes(p.priceMonthlyKes)}/mo`}
+                  badge={p.tier === "GROWTH" ? "Most popular" : undefined}
+                  onClick={() => builder.patch({ hostingPlan: p.name })}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* ── 3. Care plan (required — updates, backups, security) ── */}
+        <section id="wz-care" className={cn("mt-5", blockCls("care"))}>
+          <header className="mb-2 flex items-center gap-2">
+            <h4 className="text-sm font-bold tracking-tight">3. Care plan</h4>
+            <RequiredChip />
+          </header>
+          <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+            Proactive updates, security patching, backups and priority support — so nothing breaks silently.
+          </p>
+          {loading && !care.length ? (
+            <PackageSkeleton isDark={isDark} />
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {care.map((p) => (
+                <OptionCard
+                  key={p.name}
+                  isDark={isDark}
+                  active={s.carePlan === p.name}
+                  title={p.name.replace("Care ", "")}
+                  sub={`${p.uptimeSla} uptime · ${p.hasSecurityMgmt ? "security mgmt" : "core updates"} · ${p.hasDedicatedAM ? "dedicated manager" : "priority support"}`}
+                  price={s.billing === "ANNUAL" ? `${formatKes(p.priceAnnualKes)}/yr` : `${formatKes(p.priceMonthlyKes)}/mo`}
+                  badge={p.tier === "GROWTH" ? "Most popular" : undefined}
+                  onClick={() => builder.patch({ carePlan: p.name })}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <p className={cn("mt-4 text-[11px] leading-relaxed", isDark ? "text-slate-500" : "text-slate-400")}>
+          Switch or cancel plans anytime. Annual billing saves 2 months. M-Pesa accepted.
+        </p>
+      </div>
+    );
+  }
+
+  function StepDetails({ isDark, flash }: { isDark: boolean; flash: string | null }) {
+    const c = builder.contact;
+    const errs = errorsFor(c);
+    const isAdvice = builder.intent === "ADVICE";
+
+    return (
+      <div id="wz-details" className={cn("rounded-2xl", flash === "details" && "animate-pulse ring-2 ring-rose-400")}>
+        <StepHeading
+          isDark={isDark}
+          title={isAdvice ? "Tell us about your project" : "Your details"}
+          sub="We reply within 24 hours with a confirmation and next steps."
+        />
         <div className="grid gap-3.5 sm:grid-cols-2">
           <Field isDark={isDark} label="Full name" required error={errs.name} className="sm:col-span-2">
             <Input
+              id="wz-field-name"
               value={c.name}
               onChange={(e) => builder.patch({ contact: { ...c, name: e.target.value } })}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
               placeholder="e.g. Wanjiku Mwangi"
               autoComplete="name"
               className={inputCls(isDark)}
@@ -719,8 +1022,10 @@ export function WizardHost() {
           </Field>
           <Field isDark={isDark} label="Phone (M-Pesa ready)" required error={errs.phone}>
             <Input
+              id="wz-field-phone"
               value={c.phone}
               onChange={(e) => builder.patch({ contact: { ...c, phone: e.target.value } })}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
               placeholder="+254 7XX XXX XXX"
               inputMode="tel"
               autoComplete="tel"
@@ -729,8 +1034,10 @@ export function WizardHost() {
           </Field>
           <Field isDark={isDark} label="Email" required error={errs.email}>
             <Input
+              id="wz-field-email"
               value={c.email}
               onChange={(e) => builder.patch({ contact: { ...c, email: e.target.value } })}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
               placeholder="you@business.co.ke"
               type="email"
               autoComplete="email"
@@ -741,6 +1048,7 @@ export function WizardHost() {
             <Input
               value={c.company}
               onChange={(e) => builder.patch({ contact: { ...c, company: e.target.value } })}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
               placeholder="e.g. Amani Interiors"
               autoComplete="organization"
               className={inputCls(isDark)}
@@ -750,37 +1058,16 @@ export function WizardHost() {
             <Textarea
               value={c.message}
               onChange={(e) => builder.patch({ contact: { ...c, message: e.target.value } })}
-              placeholder="Existing site, deadlines, examples you like…"
+              placeholder={
+                builder.intent === "EXISTING" || isAdvice
+                  ? "Your current site, deadlines, examples you like…"
+                  : "Deadlines, examples you like, must-have features…"
+              }
               rows={3}
               className={inputCls(isDark)}
             />
           </Field>
         </div>
-
-        {bumps.length > 0 && (
-          <div className="mt-5">
-            <p className={cn("mb-2 text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
-              One-tap essentials
-            </p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {bumps.map((o) => (
-                <button
-                  key={o.code}
-                  onClick={() => bump(o)}
-                  className={cn(
-                    "rounded-xl border p-3 text-left transition-all",
-                    isDark ? "border-white/10 hover:border-white/25" : "border-slate-200 hover:border-slate-300"
-                  )}
-                >
-                  <p className="text-xs font-semibold">+ {o.name}</p>
-                  <p className={cn("mt-0.5 text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
-                    {priceLabel(o.priceKes, o.billingPeriod)}
-                  </p>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         <div className={cn("mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
           <span className="inline-flex items-center gap-1"><Smartphone size={13} className="text-emerald-500" /> M-Pesa accepted</span>
@@ -791,34 +1078,55 @@ export function WizardHost() {
     );
   }
 
-  function StepReview({ isDark, totals }: { isDark: boolean; totals: Totals }) {
-    const pkg = selectedPackage(builder.family, builder.offeringCode, builder.planName, offerings, plans, builder.billing);
-    const addons = builder.addonCodes
-      .map((c) => offerings.find((o) => o.code === c))
-      .filter(Boolean) as CatalogOffering[];
+  function StepReview({ isDark, totals, offerings, plans }: { isDark: boolean; totals: Totals; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+    const s = builder;
+    const pkg = buildPackage(s, offerings);
+    const domain = s.domainMode === "NEW" ? offerings.find((o) => o.code === s.domainCode) : null;
+    const hosting = s.hostingPlan ? plans.find((p) => p.name === s.hostingPlan && p.family === "HOSTING") : null;
+    const care = s.carePlan ? plans.find((p) => p.name === s.carePlan && p.family === "CARE") : null;
+    const addons = s.addonCodes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[];
     const quoteItems: string[] = [];
-    if (pkg.kind === "offering" && pkg.offering?.billingPeriod === "quote") quoteItems.push(pkg.offering.name);
+    if (pkg?.billingPeriod === "quote") quoteItems.push(pkg.name);
     for (const a of addons) if (a.billingPeriod === "quote") quoteItems.push(a.name);
 
     return (
       <div>
-        <StepHeading isDark={isDark} title="Review your request" sub="Check everything — then we take it from here." />
+        <StepHeading isDark={isDark} title="Review your request" sub="The complete stack, itemized — check everything, then we take it from here." />
         <div className={cn("overflow-hidden rounded-xl border", isDark ? "border-white/10" : "border-slate-200")}>
-          <Row isDark={isDark} label="Service">
-            {builder.family === "ADVICE"
-              ? "Free consultation"
-              : SERVICE_TILES.find((t) => t.family === builder.family)?.title ?? builder.family}
+          <Row isDark={isDark} label="Website">
+            {s.intent === "BUILD" && pkg
+              ? `New build — ${pkg.name}`
+              : s.intent === "EXISTING"
+                ? "Existing site takeover (free audit & migration)"
+                : s.intent === "ADDONS"
+                  ? "Add-ons only — site stays as is"
+                  : "Free consultation"}
           </Row>
-          {pkg.kind === "offering" && pkg.offering && (
+          {s.intent === "BUILD" && pkg && (
             <Row isDark={isDark} label="Package" strong>
-              {pkg.offering.name} — {priceLabel(pkg.offering.priceKes, pkg.offering.billingPeriod)}
+              {pkg.name} — {priceLabel(pkg.priceKes, pkg.billingPeriod)}
             </Row>
           )}
-          {pkg.kind === "plan" && pkg.plan && (
-            <Row isDark={isDark} label="Plan" strong>
-              {pkg.plan.name} — {formatKes(builder.billing === "ANNUAL" ? pkg.plan.priceAnnualKes : pkg.plan.priceMonthlyKes)}
-              {builder.billing === "ANNUAL" ? "/year" : "/month"}
-            </Row>
+          {(s.intent === "BUILD" || s.intent === "EXISTING") && (
+            <>
+              <Row isDark={isDark} label="Domain" strong={!!domain}>
+                {s.domainMode === "NEW" && domain
+                  ? `Register ${domain.name} — ${formatKes(domain.priceKes ?? 0)}/yr`
+                  : s.domainMode === "EXISTING"
+                    ? "Connect your existing domain — free"
+                    : "—"}
+              </Row>
+              <Row isDark={isDark} label="Hosting" strong>
+                {hosting
+                  ? `${hosting.name} — ${s.billing === "ANNUAL" ? `${formatKes(hosting.priceAnnualKes)}/yr` : `${formatKes(hosting.priceMonthlyKes)}/mo`}`
+                  : "—"}
+              </Row>
+              <Row isDark={isDark} label="Care plan" strong>
+                {care
+                  ? `${care.name} — ${s.billing === "ANNUAL" ? `${formatKes(care.priceAnnualKes)}/yr` : `${formatKes(care.priceMonthlyKes)}/mo`}`
+                  : "—"}
+              </Row>
+            </>
           )}
           {addons.length > 0 ? (
             <Row isDark={isDark} label={`Add-ons (${addons.length})`}>
@@ -906,28 +1214,53 @@ export function WizardHost() {
     );
   }
 
-  function SummaryRail({ isDark, totals }: { isDark: boolean; totals: Totals }) {
-    const pkg = selectedPackage(builder.family, builder.offeringCode, builder.planName, offerings, plans, builder.billing);
-    const addons = builder.addonCodes
-      .map((c) => offerings.find((o) => o.code === c))
-      .filter(Boolean) as CatalogOffering[];
+  function SummaryRail({ isDark, totals, offerings, plans }: { isDark: boolean; totals: Totals; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+    const s = builder;
+    const pkg = buildPackage(s, offerings);
+    const domain = s.domainMode === "NEW" ? offerings.find((o) => o.code === s.domainCode) : null;
+    const hosting = s.hostingPlan ? plans.find((p) => p.name === s.hostingPlan && p.family === "HOSTING") : null;
+    const care = s.carePlan ? plans.find((p) => p.name === s.carePlan && p.family === "CARE") : null;
+    const addons = s.addonCodes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[];
+
     return (
       <div className="flex h-full flex-col gap-4 p-5">
         <p className={cn("text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
           Your build so far
         </p>
         <div className="space-y-2.5 text-[13px]">
-          <RailItem isDark={isDark} label="Service" value={builder.family === "ADVICE" ? "Free consultation" : SERVICE_TILES.find((t) => t.family === builder.family)?.title ?? "—"} />
-          {pkg.kind === "offering" && pkg.offering && (
-            <RailItem isDark={isDark} label="Package" value={`${pkg.offering.name}`} price={priceLabel(pkg.offering.priceKes, pkg.offering.billingPeriod)} />
-          )}
-          {pkg.kind === "plan" && pkg.plan && (
-            <RailItem
-              isDark={isDark}
-              label="Plan"
-              value={pkg.plan.name}
-              price={`${formatKes(builder.billing === "ANNUAL" ? pkg.plan.priceAnnualKes : pkg.plan.priceMonthlyKes)}${builder.billing === "ANNUAL" ? "/yr" : "/mo"}`}
-            />
+          <RailItem
+            isDark={isDark}
+            label="Website"
+            value={
+              s.intent === "BUILD" ? "New build"
+                : s.intent === "EXISTING" ? "Existing site"
+                  : s.intent === "ADDONS" ? "Add-ons only"
+                    : "Free consultation"
+            }
+            price={s.intent === "ADVICE" ? "Free" : undefined}
+          />
+          {pkg && <RailItem isDark={isDark} label="Package" value={pkg.name} price={priceLabel(pkg.priceKes, pkg.billingPeriod, { compact: true })} />}
+          {(s.intent === "BUILD" || s.intent === "EXISTING") && (
+            <>
+              <RailItem
+                isDark={isDark}
+                label="Domain"
+                value={s.domainMode === "NEW" ? (domain?.name ?? "Register new") : s.domainMode === "EXISTING" ? "Yours — free" : "—"}
+                price={s.domainMode === "NEW" && domain ? `${formatKes(domain.priceKes ?? 0)}/yr` : undefined}
+              />
+              <RailItem
+                isDark={isDark}
+                label="Hosting"
+                value={hosting?.name ?? "—"}
+                price={hosting ? (s.billing === "ANNUAL" ? `${formatKes(hosting.priceAnnualKes)}/yr` : `${formatKes(hosting.priceMonthlyKes)}/mo`) : undefined}
+              />
+              <RailItem
+                isDark={isDark}
+                label="Care"
+                value={care?.name.replace("Care ", "") ?? "—"}
+                price={care ? (s.billing === "ANNUAL" ? `${formatKes(care.priceAnnualKes)}/yr` : `${formatKes(care.priceMonthlyKes)}/mo`) : undefined}
+              />
+            </>
           )}
           {addons.map((a) => (
             <RailItem key={a.code} isDark={isDark} label="Add-on" value={a.name} price={priceLabel(a.priceKes, a.billingPeriod, { compact: true })} />
@@ -937,7 +1270,7 @@ export function WizardHost() {
           <SummaryTotals totals={totals} />
         </div>
         <p className={cn("text-[10.5px] leading-relaxed", isDark ? "text-slate-500" : "text-slate-400")}>
-          Estimates are transparent and final unless marked custom-quote. 50% starts most builds.
+          {POLICIES.stack.title}: website · domain · hosting · care — {POLICIES.migration.short.toLowerCase()} when you move.
         </p>
       </div>
     );
@@ -945,6 +1278,10 @@ export function WizardHost() {
 }
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
+
+function needsCatalog(stepLabel?: string): boolean {
+  return stepLabel === "Package" || stepLabel === "Add-ons" || stepLabel === "Setup";
+}
 
 function familyMin(family: string, offerings: CatalogOffering[], plans: CatalogPlan[]): string {
   if (family === "HOSTING" || family === "CARE") {
@@ -983,7 +1320,7 @@ function SummaryTotals({ totals, compact }: { totals: Totals; compact?: boolean 
         </div>
       )}
       {totals.oneTime + totals.monthly + totals.yearly === 0 && !totals.hasQuote && (
-        <p className="italic opacity-70">Pick a package to see live prices here</p>
+        <p className="italic opacity-70">Pick your stack to see live prices here</p>
       )}
     </div>
   );
@@ -1018,6 +1355,53 @@ function inputCls(isDark: boolean) {
   return isDark
     ? "border-white/15 bg-white/5 text-white placeholder:text-slate-500"
     : "border-slate-200 bg-white text-slate-900";
+}
+
+/** Compact selectable option card used by the must-have blocks. */
+function OptionCard({
+  isDark, active, title, sub, price, badge, onClick,
+}: {
+  isDark: boolean; active: boolean; title: string; sub: string; price: string; badge?: string; onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "relative rounded-xl border p-3.5 text-left transition-all",
+        active
+          ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06] ring-1 ring-[color:var(--wz-accent)]"
+          : isDark ? "border-white/10 hover:border-white/25" : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
+      )}
+    >
+      {badge && (
+        <span className="absolute -top-2 right-3 rounded-full bg-[color:var(--wz-accent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[color:var(--wz-accent-fg)]">
+          {badge}
+        </span>
+      )}
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[13px] font-semibold">{title}</p>
+        <p className="text-xs font-bold">{price}</p>
+      </div>
+      <p className={cn("mt-0.5 text-[11px] leading-snug", isDark ? "text-slate-400" : "text-slate-500")}>{sub}</p>
+    </button>
+  );
+}
+
+function PackageSkeleton({ isDark }: { isDark: boolean }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2" aria-busy="true" aria-label="Loading options">
+      {[0, 1, 2, 3].map((i) => (
+        <div
+          key={i}
+          className={cn(
+            "h-[76px] animate-pulse rounded-xl",
+            isDark ? "bg-white/5" : "bg-slate-100"
+          )}
+        />
+      ))}
+    </div>
+  );
 }
 
 function Row({
@@ -1064,21 +1448,43 @@ function errorsFor(c: Contact): { name?: string; phone?: string; email?: string;
   return { name, phone, email, ok: !name && !phone && !email };
 }
 
-async function submitLeadImpl(
-  family: string | null, code: string | null, planName: string | null,
-  billing: "MONTHLY" | "ANNUAL", addonCodes: string[], contact: Contact,
-  offerings: CatalogOffering[], plans: CatalogPlan[]
-): Promise<void> {
-  const pkg = selectedPackage(family, code, planName, offerings, plans, billing);
-  const addons = addonCodes.map((c2) => offerings.find((o) => o.code === c2)).filter(Boolean) as CatalogOffering[];
-  const totals = computeTotals(family, code, planName, billing, addonCodes, offerings, plans);
+async function submitLeadImpl(s: BuilderState, offerings: CatalogOffering[], plans: CatalogPlan[]): Promise<void> {
+  const pkg = buildPackage(s, offerings);
+  const domain = s.domainMode === "NEW" ? offerings.find((o) => o.code === s.domainCode) : null;
+  const hosting = s.hostingPlan ? plans.find((p) => p.name === s.hostingPlan && p.family === "HOSTING") : null;
+  const care = s.carePlan ? plans.find((p) => p.name === s.carePlan && p.family === "CARE") : null;
+  const addons = s.addonCodes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[];
+  const totals = computeTotals(s, offerings, plans);
 
   const lines: string[] = ["[Project Builder request]"];
-  lines.push(`Service: ${family === "ADVICE" ? "Free consultation" : family ?? "—"}`);
-  if (pkg.kind === "offering" && pkg.offering)
-    lines.push(`Package: ${pkg.offering.name} — ${priceLabel(pkg.offering.priceKes, pkg.offering.billingPeriod)}`);
-  if (pkg.kind === "plan" && pkg.plan)
-    lines.push(`Plan: ${pkg.plan.name} — ${formatKes(billing === "ANNUAL" ? pkg.plan.priceAnnualKes : pkg.plan.priceMonthlyKes)} ${billing === "ANNUAL" ? "per year" : "per month"}`);
+  if (s.intent === "BUILD" && pkg) {
+    lines.push(`Website: New build — ${pkg.name} — ${priceLabel(pkg.priceKes, pkg.billingPeriod)}`);
+  } else if (s.intent === "EXISTING") {
+    lines.push("Website: Existing site takeover — free audit & free migration");
+  } else if (s.intent === "ADDONS") {
+    lines.push("Website: Add-ons only — site stays as is");
+  } else {
+    lines.push("Website: Free consultation (advise me)");
+  }
+  if (s.intent === "BUILD" || s.intent === "EXISTING") {
+    lines.push(
+      domain
+        ? `Domain: Register ${domain.name} — ${formatKes(domain.priceKes ?? 0)}/year`
+        : s.domainMode === "EXISTING"
+          ? "Domain: Connect existing domain — free"
+          : "Domain: —"
+    );
+    lines.push(
+      hosting
+        ? `Hosting: ${hosting.name} — ${s.billing === "ANNUAL" ? `${formatKes(hosting.priceAnnualKes)}/year` : `${formatKes(hosting.priceMonthlyKes)}/month`}`
+        : "Hosting: —"
+    );
+    lines.push(
+      care
+        ? `Care plan: ${care.name} — ${s.billing === "ANNUAL" ? `${formatKes(care.priceAnnualKes)}/year` : `${formatKes(care.priceMonthlyKes)}/month`}`
+        : "Care plan: —"
+    );
+  }
   if (addons.length) {
     lines.push("Add-ons:");
     for (const a of addons) lines.push(`  • ${a.name} — ${priceLabel(a.priceKes, a.billingPeriod)}`);
@@ -1089,20 +1495,25 @@ async function submitLeadImpl(
   if (totals.yearly > 0) est.push(`${formatKes(totals.yearly)}/year`);
   if (est.length) lines.push(`Estimate: ${est.join(" + ")}`);
   if (totals.hasQuote) lines.push("Note: includes custom-quote item(s) — fixed price to be confirmed after scoping.");
-  if (contact.company) lines.push(`Business: ${contact.company}`);
-  if (contact.message.trim()) lines.push(`Notes: ${contact.message.trim()}`);
+  if (s.contact.company) lines.push(`Business: ${s.contact.company}`);
+  if (s.contact.message.trim()) lines.push(`Notes: ${s.contact.message.trim()}`);
 
-  const serviceInterest = family === "ADVICE" ? "ADVICE" : `${family}:${code ?? planName ?? ""}`;
+  const serviceInterest =
+    s.intent === "BUILD"
+      ? `${s.buildFamily}:${s.offeringCode ?? ""}`
+      : s.intent === "EXISTING"
+        ? "WEBSITE:website-existing"
+        : s.intent;
   const budgetKes = totals.oneTime + totals.monthly + totals.yearly > 0 ? totals.oneTime + totals.monthly + totals.yearly : null;
 
   const res = await fetch("/api/public/leads", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      name: contact.name.trim(),
-      email: contact.email.trim().toLowerCase(),
-      company: contact.company.trim() || null,
-      phone: contact.phone.trim(),
+      name: s.contact.name.trim(),
+      email: s.contact.email.trim().toLowerCase(),
+      company: s.contact.company.trim() || null,
+      phone: s.contact.phone.trim(),
       country: "Kenya",
       serviceInterest,
       budgetKes,

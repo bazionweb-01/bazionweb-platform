@@ -1,7 +1,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Shared marketing data layer for the five public-site designs.
-// All designs consume this module so content stays consistent while the
-// presentation varies. Prices mirror the seeded database (prisma/seed.ts).
+// THE single source of truth for the whole system's catalog + promises.
+// Every consumer (6 site designs, wizard, admin, client dashboard) reads from
+// here; the database is seeded FROM this module (prisma/seed.ts imports it),
+// so code, DB and every rendered page can never contradict each other.
+// One truth — e.g. migration is FREE everywhere, care plans are part of the
+// required stack everywhere, prices live in exactly one list.
 // ─────────────────────────────────────────────────────────────────────────────
 import {
   Globe,
@@ -173,7 +176,8 @@ export const FALLBACK_OFFERINGS: CatalogOffering[] = [
   { code: "addon-logo", name: "Logo & Brand Kit", family: "ADDON", tagline: "3 concepts + favicon pack", description: "Mark your identity.", features: ["3 concepts + 2 refinement rounds", "Full color + mono variants", "Favicon & social pack"], priceKes: 12000, priceUsd: 92, billingPeriod: "one-time" },
   { code: "addon-brand", name: "Full Brand Identity System", family: "ADDON", tagline: "Logo suite, type, colors, guidelines", description: "Beyond the logo.", features: ["Logo suite + typography", "Color system & stationery", "Brand guidelines PDF"], priceKes: 32000, priceUsd: 245, billingPeriod: "one-time" },
   // Add-ons — operations & support
-  { code: "addon-migration", name: "Website Migration", family: "ADDON", tagline: "Zero-downtime transfer", description: "Move without losing anything.", features: ["Content/DB/DNS transfer", "Free with our hosting", "24–48h"], priceKes: 6500, priceUsd: 50, billingPeriod: "one-time" },
+  // NOTE: there is deliberately NO paid "Website Migration" add-on. Migration
+  // to Bazion hosting is always free — one promise, everywhere (see POLICIES).
   { code: "addon-security", name: "Security Audit & Hardening", family: "ADDON", tagline: "OWASP Top 10 scan, malware cleanup", description: "Lock it down.", features: ["Vulnerability scan + fixes", "Malware cleanup", "CSP/HSTS headers"], priceKes: 15000, priceUsd: 115, billingPeriod: "one-time" },
   { code: "addon-speed", name: "Core Web Vitals Speed Pass", family: "ADDON", tagline: "Lighthouse 90+ benchmarks", description: "Fast sites rank and sell.", features: ["Image & script optimization", "Caching + CDN tuning", "Before/after benchmarks"], priceKes: 15000, priceUsd: 115, billingPeriod: "one-time" },
   { code: "addon-rescue", name: "Emergency Site Rescue", family: "ADDON", tagline: "Under 4h triage", description: "When it's on fire, call us.", features: ["Malware/hack recovery", "Outage restoration", "Root-cause report"], priceKes: 20000, priceUsd: 153, billingPeriod: "quote" },
@@ -293,7 +297,7 @@ export const PROCESS_STEPS = [
     n: "01",
     title: "Tell us what you need",
     duration: "Day 0 — takes 5 minutes",
-    body: "Use the project builder to pick a service, a package and any add-ons. You'll see honest prices as you go — no sales calls needed.",
+    body: "Use the project builder to pick your package, your domain, hosting and a care plan — the complete stack. You'll see honest prices as you go — no sales calls needed.",
   },
   {
     n: "02",
@@ -305,13 +309,13 @@ export const PROCESS_STEPS = [
     n: "03",
     title: "Launch & handover",
     duration: "Launch day",
-    body: "Domain, SSL, analytics, M-Pesa — everything switched on. We train your team on the CMS so you're never locked in.",
+    body: "Domain, hosting, SSL, analytics, M-Pesa — everything switched on. We train your team on the CMS so you're never locked in.",
   },
   {
     n: "04",
     title: "Care & growth",
     duration: "Ongoing",
-    body: "Optional care plans keep your site updated, backed up and secure while add-ons like SEO compound your results.",
+    body: "Your care plan keeps your site updated, backed up and secure while add-ons like SEO compound your results.",
   },
 ];
 
@@ -412,7 +416,11 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What if I already have a website or hosting?",
-    a: "We start with a free takeover audit: we review your current site, plan a zero-downtime migration and give you a no-obligation quote. Migration is free when you host with us.",
+    a: "We start with a free takeover audit: we review your current site, plan the move and give you a no-obligation quote. Migration to Bazion hosting is free — zero downtime, files, database and DNS handled in 24–48 hours.",
+  },
+  {
+    q: "Do I need a domain, hosting and a care plan?",
+    a: "Yes — that's the complete stack every site needs, so the builder walks you through all of it: your website (built new or migrated), a domain (registered new or one you already own), managed hosting and a care plan. Each step shows real prices before you commit — no hidden costs, nothing half-ready.",
   },
   {
     q: "What is your guarantee?",
@@ -424,7 +432,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What happens after launch?",
-    a: "You get admin training, documentation and a warranty window. Most clients continue on a care plan for updates, backups, security and priority support — from KES 4,500/month.",
+    a: "You get admin training, documentation and a warranty window. Your care plan keeps everything updated, backed up, patched and monitored — from KES 4,500/month.",
   },
 ];
 
@@ -454,12 +462,43 @@ export interface AddonGroup {
   codes: string[];
 }
 
+// Domains & migration are NOT here on purpose: domains are selected in the
+// wizard's required "Domain" step, and migration is always free (POLICIES).
 export const ADDON_GROUPS: AddonGroup[] = [
-  { id: "essential", label: "Essentials", codes: ["domain-coke", "domain-com", "addon-migration", "addon-logo", "addon-copy"] },
+  { id: "essential", label: "Essentials", codes: ["addon-logo", "addon-copy", "addon-brand"] },
   { id: "growth", label: "Growth & SEO", codes: ["addon-seo-launch", "addon-seo-growth", "addon-analytics", "addon-landing", "addon-blog", "addon-newsletter"] },
   { id: "payments", label: "Payments & Integrations", codes: ["addon-mpesa", "addon-card-gateway", "addon-booking", "addon-chat", "addon-sms", "addon-sso"] },
   { id: "commerce", label: "Store Extras", codes: ["addon-coupons", "addon-inventory", "addon-shipping", "addon-invoicing", "addon-products", "addon-pdf"] },
   { id: "care", label: "Security & Support", codes: ["addon-security", "addon-waf", "addon-speed", "addon-staging", "addon-hours", "addon-hours-block", "addon-rbac"] },
 ];
 
-export const WIZARD_BUMP_CODES = ["domain-coke", "addon-analytics", "addon-seo-launch"];
+// ─── Policies (ONE place every page quotes these promises from) ──────────────
+
+export const POLICIES = {
+  /** Migration is free — always. Never sold as an add-on anywhere. */
+  migration: {
+    short: "Free migration",
+    label: "Zero-downtime · 24–48h",
+    body: "Moving your site to Bazion hosting is free — files, database and DNS transferred with zero downtime and no data lost.",
+  },
+  /** The must-have stack every Bazion site ships with (wizard enforces it). */
+  stack: {
+    title: "The complete stack",
+    body: "No business goes live half-ready: every Bazion site ships with a website (built new or migrated), a domain, managed hosting and a care plan — priced transparently in the builder.",
+  },
+  /** What's included in a build, one truth for all pages. */
+  included: [
+    "Free SSL & CDN",
+    "Free migration to our hosting",
+    "Domain registered in your name",
+    "Admin training & documentation",
+  ],
+} satisfies Record<string, unknown>;
+
+/** The required must-have services, in wizard order. Single definition. */
+export const MUST_HAVE_STACK = [
+  { id: "website", title: "Website", note: "Built new or your existing one", required: true },
+  { id: "domain", title: "Domain", note: "Register new or connect yours", required: true },
+  { id: "hosting", title: "Managed hosting", note: "99.9%+ uptime SLA", required: true },
+  { id: "care", title: "Care plan", note: "Updates, backups & security", required: true },
+] as const;

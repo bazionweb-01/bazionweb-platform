@@ -872,7 +872,7 @@ export function PricingPage() {
 
                       <div className="mt-5 pt-4 border-t border-slate-200 flex items-center justify-between">
                         <span className="text-xs text-slate-500">
-                          Select a website option above, then continue below to configure your domain, hosting, and optional care plan.
+                          Select a website option above, then continue below to configure your domain, hosting, and care plan.
                         </span>
                         <button
                           type="button"
@@ -1262,13 +1262,13 @@ export function PricingPage() {
                   <div className="p-5 sm:p-7 space-y-6 border-t border-slate-200">
                     <div className="text-center max-w-3xl mx-auto">
                       <span className="text-xs font-bold uppercase tracking-widest text-[#2563EB] mb-1 block">
-                        Recurring Peace of Mind (Optional)
+                        Recurring Peace of Mind
                       </span>
                       <h2 className="text-2xl md:text-3xl font-bold text-[#0F172A] mb-2">
                         Website Care &amp; Ongoing Maintenance
                       </h2>
                       <p className="text-xs md:text-sm text-slate-500 mb-5">
-                        Websites are living software. Our optional care plans guarantee updates, daily backups, WAF defense, SEO health checks, and included engineering support hours.
+                        Websites are living software. Every Bazion site ships with a care plan — guaranteed updates, daily backups, WAF defense, SEO health checks, and included engineering support hours.
                       </p>
 
                       {/* Interactive Commitment Cycle Selector */}
