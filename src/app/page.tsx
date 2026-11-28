@@ -13,15 +13,26 @@ import AuroraDesign from "@/components/site/designs/d2-aurora";
 import MeridianDesign from "@/components/site/designs/d3-meridian";
 import PulseDesign from "@/components/site/designs/d4-pulse";
 import TerminalDesign from "@/components/site/designs/d5-terminal";
+import D6Legacy from "@/components/site/designs/d6";
+import { navigateD6 } from "@/components/site/designs/d6/router";
 
-const DESIGNS = [AtelierDesign, AuroraDesign, MeridianDesign, PulseDesign, TerminalDesign];
+const DESIGNS = [AtelierDesign, AuroraDesign, MeridianDesign, PulseDesign, TerminalDesign, D6Legacy];
 
-// Old hash routes now alias to in-page sections of the current design.
+// Old hash routes now alias to in-page sections of the current design — or, for
+// the multi-page design 6 (bazionweb.com clone), to the matching page.
 const SECTION_ALIASES: Record<string, string> = {
   "#/pricing": "pricing",
   "#/solutions": "services",
   "#/about": "about",
   "#/contact": "contact",
+};
+
+// Design 6 is a multi-page site: aliases become internal page routes.
+const D6_ALIAS_ROUTES: Record<string, string> = {
+  pricing: "/pricing",
+  services: "/services",
+  about: "/about",
+  contact: "/contact",
 };
 
 export default function Page() {
@@ -45,10 +56,15 @@ export default function Page() {
     }
   }, [route, loading, user]);
 
-  // Old hash routes scroll to the matching section of the active design.
+  // Old hash routes scroll to the matching section of the active design;
+  // design 6 navigates to the matching page instead of scrolling.
   useEffect(() => {
     const target = SECTION_ALIASES[route];
     if (!target) return;
+    if (designId === 6) {
+      navigateD6(D6_ALIAS_ROUTES[target] ?? "/");
+      return;
+    }
     const t = setTimeout(() => {
       document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 120);

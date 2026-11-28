@@ -15,7 +15,7 @@ import { createProvisionedTenant } from "@/server/provisioning";
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
-const ok = (data: unknown = {}) => NextResponse.json({ ok: true, ...data });
+const ok = (data: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ...data });
 
 export function fail(error: unknown) {
   if (error instanceof HttpError) {

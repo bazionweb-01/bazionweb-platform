@@ -55,8 +55,8 @@ export const BRAND = {
   motto: "Build · Host n Grow",
   tagline: "Web Development | Hosting | Maintenance",
   email: "hello@bazionweb.com",
-  phone: "+254 700 123 456",
-  whatsapp: "254700123456",
+  phone: "+254 721 287 053",
+  whatsapp: "254721287053",
   location: "Nairobi, Kenya",
   currency: "KES",
 };

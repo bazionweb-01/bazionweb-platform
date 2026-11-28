@@ -23,6 +23,7 @@ export type SessionTenant = {
   status: string;
   currency: string;
   maintenanceMode: boolean;
+  planTier?: string | null;
   domains: { hostname: string; verified: boolean }[];
 };
 
@@ -47,7 +48,7 @@ type SessionState = {
   user: SessionUser | null;
   memberships: SessionMembership[];
   notifications: AppNotification[];
-  refresh: () => Promise<void>;
+  refresh: () => Promise<SessionUser | null>;
   logout: () => Promise<void>;
   exitSandbox: () => Promise<void>;
 };
@@ -65,14 +66,17 @@ export const useSession = create<SessionState>((set) => ({
         memberships?: SessionMembership[];
         notifications?: AppNotification[];
       }>("/auth/me");
+      const user = res.user ?? null;
       set({
-        user: res.user ?? null,
+        user,
         memberships: res.memberships ?? [],
         notifications: res.notifications ?? [],
         loading: false,
       });
+      return user;
     } catch {
       set({ user: null, memberships: [], notifications: [], loading: false });
+      return null;
     }
   },
   logout: async () => {

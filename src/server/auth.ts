@@ -105,11 +105,11 @@ export function requireUser(ctx: SessionContext | null): SessionContext {
 }
 
 export function requirePlatformRole(ctx: SessionContext | null, roles: string[]): SessionContext {
-  requireUser(ctx);
-  if (!roles.includes(ctx.user.role)) {
+  const authed = requireUser(ctx);
+  if (!roles.includes(authed.user.role)) {
     throw new HttpError(403, "FORBIDDEN", "You do not have permission to perform this action.");
   }
-  return ctx;
+  return authed;
 }
 
 export type TenantContext = {

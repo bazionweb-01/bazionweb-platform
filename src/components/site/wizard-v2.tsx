@@ -19,7 +19,7 @@ import {
   Check, ChevronLeft, ChevronRight, X, ShieldCheck as TrustShield, MessageCircle,
   Smartphone, Clock, BadgeCheck, PartyPopper, Loader2,
 } from "lucide-react";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -57,6 +57,7 @@ const THEMES: Record<number, { accent: string; accentFg: string; surface: "light
   3: { accent: "#C8371E", accentFg: "#ffffff", surface: "light" },
   4: { accent: "#1B4FC4", accentFg: "#ffffff", surface: "light" },
   5: { accent: "#3DDC97", accentFg: "#03210f", surface: "dark" },
+  6: { accent: "#2563EB", accentFg: "#ffffff", surface: "light" },
 };
 
 // Design id store (owned by the switcher module, re-exported here for theming)
@@ -289,10 +290,10 @@ export function WizardHost() {
           <header className={cn("flex items-center gap-3 border-b px-5 py-4 sm:px-7", isDark ? "border-white/10" : "border-slate-200/80")}>
             <BazionMark size={30} tone={isDark ? "dark" : "light"} />
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold tracking-tight">Project Builder</p>
-              <p className={cn("truncate text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+              <DialogTitle className="truncate text-sm font-semibold leading-normal tracking-tight">Project Builder</DialogTitle>
+              <DialogDescription className={cn("truncate text-xs leading-normal", isDark ? "text-slate-400" : "text-slate-500")}>
                 Real prices as you go — no obligation
-              </p>
+              </DialogDescription>
             </div>
             <button
               onClick={closeWizard}
@@ -882,6 +883,15 @@ export function WizardHost() {
           >
             <MessageCircle size={15} /> Continue on WhatsApp
           </a>
+          <button
+            onClick={() => {
+              onDone();
+              window.location.hash = "#/register";
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--wz-accent)] px-4 py-2 text-sm font-semibold text-[color:var(--wz-accent-fg)] shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
+          >
+            <TrustShield size={15} /> Create account to track it
+          </button>
           <button
             onClick={onDone}
             className={cn(

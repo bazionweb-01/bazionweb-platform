@@ -16,10 +16,12 @@ interface DesignStore {
   setId: (n: number) => void;
 }
 
+export const DESIGN_COUNT = 6;
+
 export const useDesign = create<DesignStore>((set) => ({
   id: 1,
   setId: (n) => {
-    if (n < 1 || n > 5) return;
+    if (n < 1 || n > DESIGN_COUNT) return;
     set({ id: n });
     try {
       localStorage.setItem("bz-design", String(n));
@@ -35,6 +37,7 @@ const DESIGNS: { id: number; name: string; desc: string; swatch: string }[] = [
   { id: 3, name: "Meridian", desc: "Swiss editorial light", swatch: "linear-gradient(135deg,#faf9f6 0%,#e8e4dc 45%,#C8371E 100%)" },
   { id: 4, name: "Pulse", desc: "Bold neo-brutalist", swatch: "linear-gradient(135deg,#FFD43D 0%,#1B4FC4 55%,#111111 100%)" },
   { id: 5, name: "Terminal", desc: "Tech ops console", swatch: "linear-gradient(135deg,#0A0E12 0%,#3DDC97 60%,#2FD8F5 100%)" },
+  { id: 6, name: "Legacy", desc: "bazionweb.com clone", swatch: "linear-gradient(135deg,#0F172A 0%,#2563EB 55%,#14B8A6 100%)" },
 ];
 
 export function DesignSwitcher() {
@@ -49,7 +52,7 @@ export function DesignSwitcher() {
       const url = new URLSearchParams(window.location.search).get("design");
       const ls = localStorage.getItem("bz-design");
       const n = url ? Number(url) : ls ? Number(ls) : 1;
-      if (n >= 1 && n <= 5) useDesign.setState({ id: n });
+      if (n >= 1 && n <= DESIGN_COUNT) useDesign.setState({ id: n });
     } catch { /* noop */ }
   }, []);
 

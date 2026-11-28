@@ -1,0 +1,1004 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   DESIGN 6 — "LEGACY" (bazionweb.com public-site clone) · theme.css
+
+   Full port of the legacy globals.css design system + tailwind.config.js theme
+   extensions, scoped under `.d6-scope` so it never leaks into other designs.
+
+   Cascade strategy (critical): Tailwind 4 establishes the layer order
+   theme → base → components → utilities. Our component classes join the
+   existing `components` layer and base styles join `base`, so plain Tailwind
+   utilities (later layer) keep overriding them — byte-identical behaviour to
+   the legacy @layer components / @layer utilities setup.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* ─── CSS Custom Properties (Design Tokens — legacy :root) ──────────────── */
+.d6-scope {
+  --d6-color-primary: #0f172a;
+  --d6-color-secondary: #2563eb;
+  --d6-color-accent: #14b8a6;
+  --d6-color-success: #22c55e;
+  --d6-color-warning: #f59e0b;
+  --d6-color-danger: #ef4444;
+  --d6-color-bg: #ffffff;
+  --d6-color-text: #111827;
+  --d6-color-muted: #64748b;
+  --d6-color-border: #e2e8f0;
+  --d6-color-surface: #f8fafc;
+
+  --d6-shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.06),
+    0 1px 2px -1px rgba(15, 23, 42, 0.06);
+  --d6-shadow-card-md: 0 4px 6px -1px rgba(15, 23, 42, 0.07),
+    0 2px 4px -2px rgba(15, 23, 42, 0.07);
+  --d6-shadow-card-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.07),
+    0 4px 6px -4px rgba(15, 23, 42, 0.07);
+
+  font-family: var(--f-d6-inter), -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, sans-serif;
+  background-color: #ffffff;
+  color: #111827;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "cv11", "ss01";
+  overflow-x: clip;
+}
+
+/* ─── Base styles (legacy @layer base, joined to Tailwind's base layer) ──── */
+@layer base {
+  .d6-scope h1,
+  .d6-scope h2,
+  .d6-scope h3,
+  .d6-scope h4,
+  .d6-scope h5,
+  .d6-scope h6 {
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: #0f172a;
+  }
+
+  .d6-scope :target {
+    scroll-margin-top: 5rem;
+  }
+}
+
+.d6-scope ::selection {
+  background-color: rgba(37, 99, 235, 0.15);
+  color: #0f172a;
+}
+
+.d6-scope :focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.d6-scope .font-display {
+  font-family: var(--f-d6-outfit), var(--f-d6-inter), -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.d6-scope .font-sans {
+  font-family: var(--f-d6-inter), -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, sans-serif;
+}
+
+/* ─── Component utilities (legacy @layer components) ─────────────────────── */
+@layer components {
+  /* Buttons */
+  .d6-scope .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    background-color: #2563eb;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    border-radius: 0.75rem;
+    transition-property: all;
+    transition-duration: 200ms;
+    box-shadow: var(--d6-shadow-card);
+    cursor: pointer;
+  }
+  .d6-scope .btn-primary:hover {
+    background-color: #1d4ed8;
+  }
+  .d6-scope .btn-primary:active {
+    transform: scale(0.98);
+  }
+  .d6-scope .btn-primary:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  .d6-scope .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    background-color: #ffffff;
+    color: #2563eb;
+    font-weight: 600;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    border-radius: 0.75rem;
+    border: 1px solid #2563eb;
+    transition-property: all;
+    transition-duration: 200ms;
+    cursor: pointer;
+  }
+  .d6-scope .btn-secondary:hover {
+    background-color: #eff6ff;
+  }
+  .d6-scope .btn-secondary:active {
+    transform: scale(0.98);
+  }
+  .d6-scope .btn-secondary:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  .d6-scope .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    background-color: transparent;
+    color: #0f172a;
+    font-weight: 600;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    border-radius: 0.75rem;
+    transition-property: all;
+    transition-duration: 200ms;
+    cursor: pointer;
+  }
+  .d6-scope .btn-ghost:hover {
+    background-color: #f1f5f9;
+  }
+  .d6-scope .btn-ghost:active {
+    transform: scale(0.98);
+  }
+
+  .d6-scope .btn-teal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    background-color: #14b8a6;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    border-radius: 0.75rem;
+    transition-property: all;
+    transition-duration: 200ms;
+    box-shadow: var(--d6-shadow-card);
+    cursor: pointer;
+  }
+  .d6-scope .btn-teal:hover {
+    background-color: #0f9488;
+  }
+  .d6-scope .btn-teal:active {
+    transform: scale(0.98);
+  }
+
+  .d6-scope .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    background-color: #ef4444;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    border-radius: 0.75rem;
+    transition-property: all;
+    transition-duration: 200ms;
+    cursor: pointer;
+  }
+  .d6-scope .btn-danger:hover {
+    background-color: #dc2626;
+  }
+  .d6-scope .btn-danger:active {
+    transform: scale(0.98);
+  }
+
+  /* Cards */
+  .d6-scope .card {
+    background-color: #ffffff;
+    border-radius: 1rem;
+    border: 1px solid #f1f5f9;
+    box-shadow: var(--d6-shadow-card);
+    transition-property: box-shadow;
+    transition-duration: 200ms;
+  }
+  .d6-scope .card:hover {
+    box-shadow: var(--d6-shadow-card-md);
+  }
+
+  .d6-scope .card-interactive,
+  .d6-scope .card.card-interactive {
+    background-color: #ffffff;
+    border-radius: 1rem;
+    border: 1px solid #f1f5f9;
+    box-shadow: var(--d6-shadow-card);
+    transition-property: all;
+    transition-duration: 200ms;
+    cursor: pointer;
+  }
+  .d6-scope .card-interactive:hover,
+  .d6-scope .card.card-interactive:hover {
+    box-shadow: var(--d6-shadow-card-lg);
+    transform: translateY(-0.125rem);
+  }
+
+  /* Badges */
+  .d6-scope .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+  }
+  .d6-scope .badge-blue {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    background-color: #dbeafe;
+    color: #1d4ed8;
+  }
+  .d6-scope .badge-teal {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    background-color: #ccfbf1;
+    color: #0f766e;
+  }
+  .d6-scope .badge-green {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    background-color: #dcfce7;
+    color: #15803d;
+  }
+  .d6-scope .badge-yellow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    background-color: #fef9c3;
+    color: #a16207;
+  }
+  .d6-scope .badge-red {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    background-color: #fee2e2;
+    color: #b91c1c;
+  }
+  .d6-scope .badge-slate {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    background-color: #f1f5f9;
+    color: #475569;
+  }
+
+  /* Form inputs */
+  .d6-scope .input {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border-radius: 0.75rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    color: #111827;
+    transition-property: all;
+    transition-duration: 200ms;
+  }
+  @media (min-width: 640px) {
+    .d6-scope .input {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+  }
+  .d6-scope .input::placeholder {
+    color: #94a3b8;
+  }
+  .d6-scope .input:focus {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px #2563eb;
+    border-color: transparent;
+  }
+
+  .d6-scope .input-error {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border-radius: 0.75rem;
+    border: 1px solid #ef4444;
+    background-color: #ffffff;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    color: #111827;
+    transition-property: all;
+    transition-duration: 200ms;
+  }
+  @media (min-width: 640px) {
+    .d6-scope .input-error {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+  }
+  .d6-scope .input-error::placeholder {
+    color: #94a3b8;
+  }
+  .d6-scope .input-error:focus {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px #ef4444;
+  }
+
+  .d6-scope .label {
+    display: block;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    color: #0f172a;
+    margin-bottom: 0.375rem;
+  }
+
+  /* Section layout */
+  .d6-scope .section {
+    padding-top: 5rem;
+    padding-bottom: 5rem;
+  }
+  @media (min-width: 768px) {
+    .d6-scope .section {
+      padding-top: 7rem;
+      padding-bottom: 7rem;
+    }
+  }
+
+  .d6-scope .section-sm {
+    padding-top: 3rem;
+    padding-bottom: 3rem;
+  }
+  @media (min-width: 768px) {
+    .d6-scope .section-sm {
+      padding-top: 4rem;
+      padding-bottom: 4rem;
+    }
+  }
+
+  .d6-scope .container-default {
+    max-width: 80rem;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  @media (min-width: 640px) {
+    .d6-scope .container-default {
+      padding-left: 1.5rem;
+      padding-right: 1.5rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .d6-scope .container-default {
+      padding-left: 2rem;
+      padding-right: 2rem;
+    }
+  }
+
+  /* Gradient text */
+  .d6-scope .gradient-text {
+    background-image: linear-gradient(
+      to right,
+      #2563eb,
+      #14b8a6
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Section eyebrow */
+  .d6-scope .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #2563eb;
+    margin-bottom: 1rem;
+  }
+
+  /* Divider */
+  .d6-scope .divider {
+    border-top: 1px solid #f1f5f9;
+  }
+
+  /* Stat card */
+  .d6-scope .stat-card {
+    background-color: #ffffff;
+    border-radius: 1rem;
+    border: 1px solid #f1f5f9;
+    box-shadow: var(--d6-shadow-card);
+    transition-property: box-shadow;
+    transition-duration: 200ms;
+    padding: 1.5rem;
+    text-align: center;
+  }
+
+  /* Nav link */
+  .d6-scope .nav-link {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    color: #475569;
+    transition-property: color, background-color, border-color, text-decoration-color,
+      fill, stroke;
+    transition-duration: 200ms;
+  }
+  .d6-scope .nav-link:hover {
+    color: #2563eb;
+  }
+
+  .d6-scope .nav-link-active {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    color: #2563eb;
+  }
+
+  /* Skeleton loader */
+  .d6-scope .skeleton {
+    border-radius: 0.5rem;
+    background-color: #e2e8f0;
+    animation: d6-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  /* Portal sidebar item */
+  .d6-scope .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    color: #475569;
+    transition-property: all;
+    transition-duration: 150ms;
+    cursor: pointer;
+  }
+  .d6-scope .sidebar-item:hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
+  }
+
+  .d6-scope .sidebar-item-active {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    background-color: #eff6ff;
+    color: #2563eb;
+  }
+
+  /* Table */
+  .d6-scope .table-wrapper {
+    overflow-x: auto;
+    border-radius: 0.75rem;
+    border: 1px solid #f1f5f9;
+  }
+
+  .d6-scope .table-default {
+    min-width: 100%;
+    border-collapse: collapse;
+  }
+  .d6-scope .table-default > * + * {
+    border-top-width: 1px;
+    border-top-style: solid;
+    border-top-color: #f1f5f9;
+  }
+
+  .d6-scope .table-header {
+    background-color: #f8fafc;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.75rem 1rem;
+    text-align: left;
+  }
+
+  .d6-scope .table-cell {
+    padding: 0.875rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: #334155;
+    white-space: nowrap;
+  }
+
+  /* Status dots */
+  .d6-scope .status-dot-green {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: #22c55e;
+    display: inline-block;
+  }
+  .d6-scope .status-dot-yellow {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: #facc15;
+    display: inline-block;
+  }
+  .d6-scope .status-dot-red {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: #ef4444;
+    display: inline-block;
+  }
+  .d6-scope .status-dot-blue {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: #3b82f6;
+    display: inline-block;
+  }
+}
+
+/* ─── Utility overrides (legacy @layer utilities) ────────────────────────── */
+@layer utilities {
+  .d6-scope .text-balance {
+    text-wrap: balance;
+  }
+  .d6-scope .text-pretty {
+    text-wrap: pretty;
+  }
+  .d6-scope .scrollbar-hide {
+    scrollbar-width: none;
+  }
+  .d6-scope .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Glass effect */
+  .d6-scope .glass {
+    backdrop-filter: blur(12px) saturate(1.5);
+    background-color: rgba(255, 255, 255, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+  }
+
+  .d6-scope .glass-dark {
+    backdrop-filter: blur(12px) saturate(1.5);
+    background-color: rgba(15, 23, 42, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  /* ── Custom colors (tailwind.config.js theme.extend.colors) ── */
+  .d6-scope .text-navy {
+    color: #0f172a;
+  }
+  .d6-scope .bg-navy {
+    background-color: #0f172a;
+  }
+  .d6-scope .text-navy-50 {
+    color: #f8fafc;
+  }
+  .d6-scope .bg-navy-50 {
+    background-color: #f8fafc;
+  }
+  .d6-scope .text-navy-100 {
+    color: #f1f5f9;
+  }
+  .d6-scope .bg-navy-100 {
+    background-color: #f1f5f9;
+  }
+  .d6-scope .text-navy-900 {
+    color: #0f172a;
+  }
+  .d6-scope .bg-navy-900 {
+    background-color: #0f172a;
+  }
+  .d6-scope .hover\:text-navy:hover {
+    color: #0f172a;
+  }
+  .d6-scope .hover\:bg-navy:hover {
+    background-color: #0f172a;
+  }
+
+  .d6-scope .text-blue-light {
+    color: #3b82f6;
+  }
+  .d6-scope .bg-blue-light {
+    background-color: #3b82f6;
+  }
+  .d6-scope .hover\:text-blue-light:hover {
+    color: #3b82f6;
+  }
+  .d6-scope .hover\:bg-blue-light:hover {
+    background-color: #3b82f6;
+  }
+  .d6-scope .text-blue-dark {
+    color: #1d4ed8;
+  }
+  .d6-scope .bg-blue-dark {
+    background-color: #1d4ed8;
+  }
+  .d6-scope .hover\:text-blue-dark:hover {
+    color: #1d4ed8;
+  }
+  .d6-scope .hover\:bg-blue-dark:hover {
+    background-color: #1d4ed8;
+  }
+
+  .d6-scope .text-teal-light {
+    color: #2dd4bf;
+  }
+  .d6-scope .bg-teal-light {
+    background-color: #2dd4bf;
+  }
+  .d6-scope .hover\:text-teal-light:hover {
+    color: #2dd4bf;
+  }
+  .d6-scope .hover\:bg-teal-light:hover {
+    background-color: #2dd4bf;
+  }
+  .d6-scope .text-teal-dark {
+    color: #0f9488;
+  }
+  .d6-scope .bg-teal-dark {
+    background-color: #0f9488;
+  }
+  .d6-scope .hover\:text-teal-dark:hover {
+    color: #0f9488;
+  }
+  .d6-scope .hover\:bg-teal-dark:hover {
+    background-color: #0f9488;
+  }
+
+  .d6-scope .text-success {
+    color: #22c55e;
+  }
+  .d6-scope .bg-success {
+    background-color: #22c55e;
+  }
+  .d6-scope .text-warning {
+    color: #f59e0b;
+  }
+  .d6-scope .bg-warning {
+    background-color: #f59e0b;
+  }
+  .d6-scope .text-danger {
+    color: #ef4444;
+  }
+  .d6-scope .bg-danger {
+    background-color: #ef4444;
+  }
+
+  .d6-scope .text-brand-primary {
+    color: #0f172a;
+  }
+  .d6-scope .bg-brand-primary {
+    background-color: #0f172a;
+  }
+  .d6-scope .text-brand-secondary {
+    color: #2563eb;
+  }
+  .d6-scope .bg-brand-secondary {
+    background-color: #2563eb;
+  }
+  .d6-scope .text-brand-accent {
+    color: #14b8a6;
+  }
+  .d6-scope .bg-brand-accent {
+    background-color: #14b8a6;
+  }
+  .d6-scope .hover\:text-brand-secondary:hover {
+    color: #2563eb;
+  }
+  .d6-scope .hover\:bg-brand-secondary:hover {
+    background-color: #2563eb;
+  }
+  .d6-scope .hover\:text-brand-accent:hover {
+    color: #14b8a6;
+  }
+  .d6-scope .hover\:bg-brand-accent:hover {
+    background-color: #14b8a6;
+  }
+
+  /* ── Custom font sizes (tailwind.config.js fontSize) ── */
+  .d6-scope .text-display-2xl {
+    font-size: 4.5rem;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .d6-scope .text-display-xl {
+    font-size: 3.75rem;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .d6-scope .text-display-lg {
+    font-size: 3rem;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .d6-scope .text-display-md {
+    font-size: 2.25rem;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .d6-scope .text-display-sm {
+    font-size: 1.875rem;
+    line-height: 1.3;
+  }
+  .d6-scope .text-display-xs {
+    font-size: 1.5rem;
+    line-height: 1.3;
+  }
+
+  /* ── Custom shadows (tailwind.config.js boxShadow) ── */
+  .d6-scope .shadow-card {
+    box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.06),
+      0 1px 2px -1px rgba(15, 23, 42, 0.06);
+  }
+  .d6-scope .shadow-card-md {
+    box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.07),
+      0 2px 4px -2px rgba(15, 23, 42, 0.07);
+  }
+  .d6-scope .shadow-card-lg {
+    box-shadow: 0 10px 15px -3px rgba(15, 23, 42, 0.07),
+      0 4px 6px -4px rgba(15, 23, 42, 0.07);
+  }
+  .d6-scope .shadow-card-xl {
+    box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.08),
+      0 8px 10px -6px rgba(15, 23, 42, 0.08);
+  }
+  .d6-scope .shadow-glow-blue {
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+  }
+  .d6-scope .shadow-glow-teal {
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.15);
+  }
+
+  /* ── Custom gradients (tailwind.config.js backgroundImage) ── */
+  .d6-scope .bg-hero-gradient {
+    background-image: linear-gradient(
+      135deg,
+      #0f172a 0%,
+      #1e3a5f 50%,
+      #0f172a 100%
+    );
+  }
+  .d6-scope .bg-card-gradient {
+    background-image: linear-gradient(
+      135deg,
+      rgba(37, 99, 235, 0.05) 0%,
+      rgba(20, 184, 166, 0.05) 100%
+    );
+  }
+  .d6-scope .bg-teal-gradient {
+    background-image: linear-gradient(135deg, #14b8a6 0%, #2563eb 100%);
+  }
+  .d6-scope .bg-blue-gradient {
+    background-image: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  }
+  .d6-scope .bg-gradient-radial {
+    background-image: radial-gradient(
+      var(--d6-gradient-stops, var(--tw-gradient-stops))
+    );
+  }
+
+  /* ── Custom animations (tailwind.config.js animation) ── */
+  .d6-scope .animate-fade-in {
+    animation: d6-fadeIn 0.5s ease-out;
+  }
+  .d6-scope .animate-fade-up {
+    animation: d6-fadeUp 0.6s ease-out;
+  }
+  .d6-scope .animate-slide-in-left {
+    animation: d6-slideInLeft 0.5s ease-out;
+  }
+  .d6-scope .animate-pulse-slow {
+    animation: d6-pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+  .d6-scope .animate-float {
+    animation: d6-float 6s ease-in-out infinite;
+  }
+
+  /* ── Safe-area helpers (legacy globals.css) ── */
+  .d6-scope .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .d6-scope .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .d6-scope .safe-left {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+  .d6-scope .safe-right {
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .d6-scope .min-h-screen-safe {
+    min-height: 100dvh;
+  }
+}
+
+/* ─── Custom scrollbars (legacy .custom-scrollbar / .custom-scrollbar-dark) ── */
+.d6-scope .custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
+.d6-scope .custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.d6-scope .custom-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+.d6-scope .custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}
+.d6-scope .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
+.d6-scope .custom-scrollbar-dark {
+  scrollbar-width: thin;
+  scrollbar-color: #475569 #0f172a;
+}
+.d6-scope .custom-scrollbar-dark::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.d6-scope .custom-scrollbar-dark::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+.d6-scope .custom-scrollbar-dark::-webkit-scrollbar-thumb {
+  background-color: #475569;
+  border-radius: 9999px;
+}
+.d6-scope .custom-scrollbar-dark::-webkit-scrollbar-thumb:hover {
+  background-color: #64748b;
+}
+
+/* ─── Mobile form tweaks (prevents iOS auto-zoom) ─────────────────────────── */
+@media screen and (max-width: 639px) {
+  .d6-scope input,
+  .d6-scope select,
+  .d6-scope textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* ─── Keyframes (prefixed to avoid collisions with tw-animate-css) ───────── */
+@keyframes d6-fadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes d6-fadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes d6-slideInLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes d6-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes d6-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* ─── Reduced motion ─────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .d6-scope *,
+  .d6-scope *::before,
+  .d6-scope *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ─── Sticky footer (short pages) ─────────────────────────────────────────
+   Legacy pages are long, but any future short page keeps the footer at the
+   bottom of the viewport instead of floating mid-screen. */
+.d6-scope {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.d6-scope > main {
+  flex: 1 0 auto;
+}

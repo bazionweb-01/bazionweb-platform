@@ -34,7 +34,7 @@ export function Login() {
     try {
       await apiPost("/auth/login", { email: em, password: pw });
       const me = await refresh();
-      const role = me?.user?.role;
+      const role = me?.role;
       toast.success("Welcome back.");
       window.location.hash = role === "CLIENT" ? "#/app" : "#/admin";
     } catch (err) {

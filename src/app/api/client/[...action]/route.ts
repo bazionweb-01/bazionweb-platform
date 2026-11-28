@@ -18,7 +18,7 @@ import {
 } from "@/server/auth";
 import { fail } from "@/app/api/auth/[...action]/route";
 
-const ok = (data: unknown = {}) => NextResponse.json({ ok: true, ...data });
+const ok = (data: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ...data });
 
 type Action = "GET" | "POST";
 

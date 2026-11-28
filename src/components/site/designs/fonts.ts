@@ -11,6 +11,7 @@ import {
   Archivo_Black,
   Space_Grotesk,
   JetBrains_Mono,
+  Outfit,
 } from "next/font/google";
 
 export const playfair = Playfair_Display({
@@ -68,5 +69,18 @@ export const grotesk = Space_Grotesk({
 export const jetMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--f-jet",
+  display: "swap",
+});
+
+// Design 6 (bazionweb.com clone) — Inter for body, Outfit for display.
+export const d6Inter = Inter({
+  subsets: ["latin"],
+  variable: "--f-d6-inter",
+  display: "swap",
+});
+
+export const d6Outfit = Outfit({
+  subsets: ["latin"],
+  variable: "--f-d6-outfit",
   display: "swap",
 });
