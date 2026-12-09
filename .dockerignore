@@ -1,0 +1,45 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# .dockerignore — controls what enters the Docker build context.
+#
+# Goals:
+#   • keep the build context (and therefore build time / cache churn) small;
+#   • guarantee that local state NEVER leaks into a production image:
+#     host database files, logs, real secrets (.env/.env.docker), git history,
+#     docs and scratch folders.
+# The final image is built by the trusted local runner and must contain only
+# the reviewed application source needed for `next build`.
+# ═════════════════════════════════════════════════════════════════════════════
+
+# Dependencies & build output — rebuilt inside the container, never shipped in.
+node_modules
+.next
+
+# Local SQLite database — the production DB lives in the bazion-data volume,
+# NOT inside the image. Baking a host copy in would ship stale/local data.
+db/
+
+# Logs of any kind (dev.log, server.log, …).
+*.log
+
+# Real environment files — secrets must never enter the build context.
+# (.env.example is a template and is not needed inside the image either.)
+.env*
+
+# Git metadata and CI definitions are irrelevant to the image build.
+.git
+.github
+
+# Operator/working folders that are not part of the app shipped to customers.
+upload/
+tool-results/
+examples/
+mini-services/
+download/
+tests/
+.zscripts/
+docs/
+scripts/
+
+# The Caddyfile is a local dev reverse proxy; production ingress is owned by
+# Dokploy's Traefik. Shipping it would only invite confusion.
+Caddyfile

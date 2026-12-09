@@ -1,0 +1,104 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# docker-compose.yml — Bazion Platform production reference stack
+#
+# In production this stack is deployed and MANAGED BY DOKPLOY (Self-Hosted OSS
+# edition), which pulls the prebuilt image and reconciles the Compose spec.
+# This file is the reviewed REFERENCE SPEC of what runs on the VPS: keep it in
+# sync with the Dokploy-managed configuration (or feed it directly to Dokploy's
+# Compose support) so that what is reviewed is what is run.
+#
+# Governing rule — "Build once, deploy immutable artifacts":
+#   the production VPS NEVER compiles source. That is why this file contains an
+#   `image:` reference and deliberately has NO `build:` stanza. Images are
+#   built on the trusted local GitHub Actions runner, scanned, pushed to the
+#   registry, and only then pulled here (see .github/workflows/release.yml and
+#   docs/deployment.md).
+# ═════════════════════════════════════════════════════════════════════════════
+
+services:
+  bazion-platform:
+    # Immutable image reference, set per release:
+    #   BAZION_IMAGE_TAG=sha-<full commit SHA>   (pushed by release.yml), or
+    #   BAZION_IMAGE_TAG=sha256:<digest>         (recorded in the release manifest)
+    # NEVER deploy a mutable `latest`/branch tag alone. The required-variable
+    # syntax errors out loudly when the tag is unset instead of silently
+    # pulling something random.
+    # NOTE: keep this path in sync with release.yml (ghcr.io/${{ github.repository }});
+    # if the repository is renamed, change it here as well.
+    image: "ghcr.io/bazionweb/platform:${BAZION_IMAGE_TAG:?set BAZION_IMAGE_TAG to an immutable tag or sha256 digest}"
+
+    restart: unless-stopped
+
+    # Production runtime values live in .env.docker on the host (modeled on
+    # .env.example): VAULT_ENCRYPTION_KEY (REQUIRED in production — the app
+    # refuses its dev fallback when NODE_ENV=production), and any overrides.
+    # .env.docker is NEVER committed to git; it exists only on the VPS.
+    env_file:
+      - .env.docker
+
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # DATABASE_URL defaults to file:/app/db/custom.db inside the image and
+      # targets the volume below; override it in .env.docker only if the
+      # database path intentionally changes.
+
+    # Same liveness gate as the Dockerfile HEALTHCHECK: GET /api/health must
+    # answer {"ok":true,...}. busybox wget exits non-zero on HTTP errors.
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    # Container-internal port only. Dokploy's Traefik owns public ingress,
+    # TLS and routing — do NOT publish 80/443 or any host port here; that
+    # would race with Traefik on the shared VPS.
+    expose:
+      - "3000"
+
+    volumes:
+      # SQLite persistence: the single-file database (and its WAL/journal
+      # files) must survive container replacement and release rollouts.
+      # WARNING: a Docker volume is NOT a backup. Copy the db file (plus WAL)
+      # off-site on a schedule (e.g. sqlite3 .backup or a cold copy while the
+      # container is stopped) — see docs/deployment.md §Rollback & recovery.
+      - bazion-data:/app/db
+
+    # Deliberate resource envelope: the VPS is 3 vCPU / 6 GB shared with
+    # Dokploy itself and Traefik. 1 GB / 1 CPU for the app leaves measured
+    # headroom instead of letting one container starve the control plane.
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.0"
+    # Plain `docker compose up` (non-swarm) equivalents, kept for operators
+    # on engines that ignore deploy.resources:
+    #   mem_limit: 1g
+    #   cpus: "1.0"
+
+    # Log rotation — json-file grows unbounded by default; cap it so logs
+    # cannot fill the 50 GB disk shared with Dokploy and images.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # ── Optional Dokploy/Traefik ingress labels ────────────────────────────
+    # Normally Dokploy configures Traefik routing/TLS through its UI and
+    # keeps these labels itself; uncomment ONLY if the operator deliberately
+    # chooses label-managed routing for this service.
+    # labels:
+    #   - traefik.enable=true
+    #   - traefik.http.routers.bazion-platform.rule=Host(`app.example.com`)
+    #   - traefik.http.routers.bazion-platform.entrypoints=https
+    #   - traefik.http.routers.bazion-platform.tls.certresolver=letsencrypt
+    #   - traefik.http.services.bazion-platform.loadbalancer.server.port=3000
+
+volumes:
+  bazion-data:
+    # Named volume for /app/db (SQLite). See the backup warning above and the
+    # restore drill in docs/deployment.md before every paid launch.

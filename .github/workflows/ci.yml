@@ -1,0 +1,101 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# PR Validation (hosted runner)
+#
+# SECURITY MODEL — read before editing:
+#   • This workflow validates UNTRUSTED code (pull requests, including forks).
+#     It must run ONLY on GitHub-hosted runners (`ubuntu-latest`) and must
+#     NEVER be scheduled onto the local self-hosted runner
+#     (`self-hosted, linux, x64, bazion-local`). That machine persists between
+#     jobs on the operator's workstation; untrusted code must never touch it.
+#   • NO production secrets exist in this workflow — by policy PR validation
+#     runs without any secret access (no Dokploy token, no VAULT key, no
+#     registries). Do not add secrets to this file or its jobs.
+#   • Token permissions are minimal: contents: read only.
+#
+# ⚠ PIN BEFORE PRODUCTION: the `uses:` actions below are referenced by major
+# version tag for convenience. Before going to production, pin EVERY action to
+# a full commit SHA (e.g. actions/checkout@<40-char-sha>) so upstream tag
+# moves cannot change what runs.
+# ═════════════════════════════════════════════════════════════════════════════
+
+name: PR Validation (hosted runner)
+
+on:
+  pull_request:
+    branches: [main]
+
+# Minimal permissions per the CI/CD policy (read-only repo access).
+permissions:
+  contents: read
+
+# One validation per PR; a newer commit cancels the superseded run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Lint, typecheck & build prerequisites
+    # GitHub-hosted runner ONLY — see the security note at the top.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # TODO(production): pin to full commit SHA — see header warning.
+      - name: Check out PR head
+        uses: actions/checkout@v5
+        with:
+          # Shallow checkout is sufficient for lint/typecheck of the head SHA.
+          fetch-depth: 1
+
+      # TODO(production): pin to full commit SHA — see header warning.
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          # Must match the bun version the release image is built with
+          # (Dockerfile: oven/bun:1.3.14-alpine).
+          bun-version: 1.3.14
+
+      - name: Install dependencies (locked)
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma client
+        # Generates the Prisma client into node_modules; it is required for
+        # the typecheck below (and for a later `next build`, which the
+        # release workflow runs on the trusted runner).
+        run: bunx prisma generate
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Typecheck (tsc --noEmit)
+        # tsc runs with the repository tsconfig.json. next.config.ts sets
+        # typescript.ignoreBuildErrors=true, so `next build` will NOT fail on
+        # type errors — CI surfaces type health separately via this step.
+        # Kept non-blocking for now (continue-on-error) because the repo
+        # tsconfig includes ALL *.ts in the tree and currently trips over
+        # non-app folders (examples/, skills/) that the Docker build excludes
+        # via .dockerignore. Remove `continue-on-error` once the tree is clean
+        # and make this a hard gate.
+        run: bunx tsc --noEmit
+        continue-on-error: true
+
+  secrets-scan:
+    name: Secret scan (Gitleaks)
+    # Also hosted-only: the scanner runs against untrusted PR code.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out full history
+        # TODO(production): pin to full commit SHA — see header warning.
+        uses: actions/checkout@v5
+        with:
+          # Gitleaks scans commit history, not just the checkout snapshot.
+          fetch-depth: 0
+
+      # TODO(production): pin to full commit SHA — see header warning.
+      # Gate: a PR that introduces a secret (API keys, tokens, private keys…)
+      # must fail here and never reach the trusted local runner or production.
+      # Note: gitleaks-action needs GITLEAKS_LICENSE only for org-owned repos;
+      # this workflow intentionally carries no secrets of its own.
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
