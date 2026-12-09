@@ -1,8 +1,9 @@
 "use client";
 
-// Catalog loader for public-site designs. Fetches /api/public/catalog once and
-// caches the promise at module level so all consumers share a single request.
-// Falls back to the bundled catalog (mirrors the DB seed) on any failure.
+// Catalog loader for public-site designs. Fetches /api/v1/public/catalog once
+// and caches the promise at module level so all consumers share a single
+// request. Falls back to the bundled catalog (mirrors the DB seed) on any
+// failure.
 
 import { useEffect, useState } from "react";
 import {
@@ -32,7 +33,7 @@ let cachePromise: Promise<Catalog> | null = null;
 
 function loadCatalog(): Promise<Catalog> {
   if (!cachePromise) {
-    cachePromise = fetch("/api/public/catalog")
+    cachePromise = fetch("/api/v1/public/catalog")
       .then((r) => {
         if (!r.ok) throw new Error(`catalog ${r.status}`);
         return r.json() as Promise<CatalogResponse>;

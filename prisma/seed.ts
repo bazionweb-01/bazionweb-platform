@@ -148,6 +148,10 @@ async function main() {
     data: { email: "mark@safariretail.co.ke", name: "Mark Kiptoo", passwordHash: hash("Client!2026"), role: "CLIENT" },
   });
   await db.tenantMember.create({ data: { tenantId: tenants["safari-retail"], userId: extraMember.id, role: "EDITOR" } });
+  // Second membership: Mark is the multi-workspace demo user (EDITOR on
+  // Safari Retail, VIEWER on Pamoja NGO) — exercises the workspace switcher,
+  // per-request tenant-selector verification and per-role RBAC limits.
+  await db.tenantMember.create({ data: { tenantId: tenants["pamoja-ngo"], userId: extraMember.id, role: "VIEWER" } });
 
   // Invoices + payments
   let inv = 1000;

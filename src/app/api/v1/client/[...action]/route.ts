@@ -10,30 +10,41 @@ import {
   getSessionContext,
   HttpError,
   maskSecret,
+  requireTenantRole,
   requireUser,
   resolveTenantContext,
   hashPassword,
   verifyPassword,
   type TenantContext,
 } from "@/server/auth";
-import { fail } from "@/app/api/auth/[...action]/route";
+import { assertSameOrigin, ok, fail } from "@/server/http";
+import { enforceRateLimit, RL } from "@/server/rate-limit";
+import { paySchema } from "@/server/schemas";
 
-const ok = (data: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ...data });
+// All client endpoints require auth. Tenant scoping is enforced per request:
+// the optional x-tenant-id selector header is verified against the caller's
+// memberships server-side (Master Blueprint §6.1 — "request-supplied tenant
+// IDs/headers are selectors only"), and missing/invalid context fails closed.
+
+const TENANT_SELECTOR_HEADER = "x-tenant-id";
 
 type Action = "GET" | "POST";
 
-// All client endpoints require auth; tenant scoping is enforced per request.
-async function withTenant(action: Action, fn: (tc: TenantContext) => Promise<NextResponse>) {
+async function withTenant(
+  action: Action,
+  req: NextRequest,
+  fn: (tc: TenantContext) => Promise<NextResponse>
+) {
+  enforceRateLimit(req, action === "GET" ? "client:read" : "client:write", action === "GET" ? RL.read : RL.write);
+  if (action === "POST") assertSameOrigin(req);
   const ctx = requireUser(await getSessionContext());
-  const tc = await resolveTenantContext(ctx);
+  const tc = await resolveTenantContext(ctx, req.headers.get(TENANT_SELECTOR_HEADER) ?? undefined);
   if (action === "POST") {
     assertNotSandbox(tc);
     assertTenantActive(tc.tenant);
   }
   return fn(tc);
 }
-
-const mutation = (fn: (tc: TenantContext) => Promise<NextResponse>) => fn; // marker for readability
 
 // ─── GET overview ──────────────────────────────────────────────────────────
 
@@ -114,11 +125,12 @@ async function billing(tc: TenantContext) {
   return ok({ subscription, invoices, payments, plans });
 }
 
-// ─── POST billing/change-plan ───────────────────────────────────────────────
+// ─── POST billing/change-plan — OWNER/ADMIN ─────────────────────────────────
 
 const changePlanSchema = z.object({ planId: z.string().min(1) });
 
 async function changePlan(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN"]);
   const { planId } = changePlanSchema.parse(body);
   const plan = await db.plan.findUnique({ where: { id: planId } });
   if (!plan) throw new HttpError(404, "PLAN_NOT_FOUND", "Plan not found.");
@@ -139,16 +151,10 @@ async function changePlan(tc: TenantContext, body: unknown) {
 }
 
 // ─── POST invoices/pay — simulated M-Pesa STK / card / bank settlement ─────
-
-const paySchema = z.object({
-  invoiceId: z.string().min(1),
-  method: z.enum(["MPESA", "CARD", "BANK_TRANSFER"]),
-  phone: z.string().optional(),
-});
-
-const INVOICE_NUMBER = () => `BW-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(10000 + Math.random() * 89999)}`;
+// Idempotent per invoice+method (stable idempotency key) per Blueprint §9.
 
 async function payInvoice(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN"]);
   const { invoiceId, method, phone } = paySchema.parse(body);
   const invoice = await db.invoice.findFirst({ where: { id: invoiceId, tenantId: tc.tenant.id } });
   if (!invoice) throw new HttpError(404, "INVOICE_NOT_FOUND", "Invoice not found.");
@@ -219,11 +225,12 @@ async function projects(tc: TenantContext) {
   return ok({ projects: rows });
 }
 
-// ─── POST projects/tasks/toggle ──────────────────────────────────────────────
+// ─── POST projects/tasks/toggle — EDITOR and above ─────────────────────────
 
 const taskToggleSchema = z.object({ taskId: z.string(), status: z.enum(["TODO", "IN_PROGRESS", "DONE", "BLOCKED"]) });
 
 async function toggleTask(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN", "EDITOR"]);
   const { taskId, status } = taskToggleSchema.parse(body);
   const task = await db.projectTask.findUnique({ where: { id: taskId }, include: { project: true } });
   if (!task || task.project.tenantId !== tc.tenant.id) {
@@ -331,10 +338,8 @@ async function team(tc: TenantContext) {
 const inviteSchema = z.object({ email: z.string().email(), name: z.string().min(2), role: z.enum(["ADMIN", "EDITOR", "VIEWER"]) });
 
 async function inviteMember(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN"]);
   const { email, name, role } = inviteSchema.parse(body);
-  if (tc.membership.role !== "OWNER" && tc.membership.role !== "ADMIN") {
-    throw new HttpError(403, "FORBIDDEN", "Only workspace owners and admins can invite members.");
-  }
   const emailLower = email.toLowerCase();
   let user = await db.user.findUnique({ where: { email: emailLower } });
   let tempPassword: string | null = null;
@@ -398,6 +403,7 @@ const vaultSchema = z.object({
 });
 
 async function addSecret(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN"]);
   const { label, category, username, secret } = vaultSchema.parse(body);
   const enc = encryptSecret(secret);
   const row = await db.vaultSecret.create({
@@ -427,6 +433,7 @@ async function addSecret(tc: TenantContext, body: unknown) {
 const revealSchema = z.object({ secretId: z.string() });
 
 async function revealSecret(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN"]);
   const { secretId } = revealSchema.parse(body);
   const s = await db.vaultSecret.findFirst({ where: { id: secretId, tenantId: tc.tenant.id } });
   if (!s) throw new HttpError(404, "SECRET_NOT_FOUND", "Secret not found.");
@@ -474,6 +481,7 @@ const pageSchema = z.object({
 });
 
 async function savePage(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN", "EDITOR"]);
   const { pageId, title, content } = pageSchema.parse(body);
   const page = await db.sitePage.findFirst({ where: { id: pageId, tenantId: tc.tenant.id } });
   if (!page) throw new HttpError(404, "PAGE_NOT_FOUND", "Page not found.");
@@ -493,6 +501,7 @@ async function savePage(tc: TenantContext, body: unknown) {
 const publishSchema = z.object({ pageId: z.string() });
 
 async function publishPage(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN", "EDITOR"]);
   const { pageId } = publishSchema.parse(body);
   const page = await db.sitePage.findFirst({ where: { id: pageId, tenantId: tc.tenant.id } });
   if (!page) throw new HttpError(404, "PAGE_NOT_FOUND", "Page not found.");
@@ -515,6 +524,7 @@ async function publishPage(tc: TenantContext, body: unknown) {
 const enquiryStatusSchema = z.object({ enquiryId: z.string(), status: z.enum(["NEW", "READ", "REPLIED", "ARCHIVED"]) });
 
 async function setEnquiryStatus(tc: TenantContext, body: unknown) {
+  requireTenantRole(tc, ["OWNER", "ADMIN", "EDITOR"]);
   const { enquiryId, status } = enquiryStatusSchema.parse(body);
   const enquiry = await db.enquiry.findFirst({ where: { id: enquiryId, tenantId: tc.tenant.id } });
   if (!enquiry) throw new HttpError(404, "ENQUIRY_NOT_FOUND", "Enquiry not found.");
@@ -594,15 +604,11 @@ async function revokeSession(tc: TenantContext, body: unknown) {
 
 // ─── dispatch ────────────────────────────────────────────────────────────────
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
   try {
     const { action } = await params;
     const path = action.join("/");
-    const get = async (fn: (tc: TenantContext) => Promise<NextResponse>) => {
-      const ctx = requireUser(await getSessionContext());
-      const tc = await resolveTenantContext(ctx);
-      return fn(tc);
-    };
+    const get = (fn: (tc: TenantContext) => Promise<NextResponse>) => withTenant("GET", req, fn);
     switch (path) {
       case "overview": return await get(overview);
       case "billing": return await get(billing);
@@ -616,7 +622,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ act
       default: throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
     }
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }
 
@@ -626,13 +632,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
     const path = action.join("/");
     const body = await req.json().catch(() => ({}));
 
-    const post = async (fn: (tc: TenantContext, body: unknown) => Promise<NextResponse>) => {
-      const ctx = requireUser(await getSessionContext());
-      const tc = await resolveTenantContext(ctx);
-      assertNotSandbox(tc);
-      assertTenantActive(tc.tenant);
-      return fn(tc, body);
-    };
+    const post = (fn: (tc: TenantContext, body: unknown) => Promise<NextResponse>) => withTenant("POST", req, (tc) => fn(tc, body));
 
     switch (path) {
       case "billing/change-plan": return await post(changePlan);
@@ -651,6 +651,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
       default: throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
     }
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }

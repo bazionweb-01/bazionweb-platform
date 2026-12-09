@@ -1506,7 +1506,7 @@ async function submitLeadImpl(s: BuilderState, offerings: CatalogOffering[], pla
         : s.intent;
   const budgetKes = totals.oneTime + totals.monthly + totals.yearly > 0 ? totals.oneTime + totals.monthly + totals.yearly : null;
 
-  const res = await fetch("/api/public/leads", {
+  const res = await fetch("/api/v1/public/leads", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

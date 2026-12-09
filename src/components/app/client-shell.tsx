@@ -62,7 +62,6 @@ export function ClientApp() {
     window.localStorage.setItem("bz_tenant", tenantId);
     refresh();
   };
-
   const View =
     current === "billing" ? BillingView :
     current === "projects" ? ProjectsView :
@@ -235,7 +234,10 @@ export function ClientApp() {
         </nav>
 
         <main className="bz-scroll flex-1 overflow-y-auto">
-          <View />
+          {/* Keyed by the selected workspace so switching tenants remounts the
+              view and refetches every resource with the new x-tenant-id
+              selector (verified server-side per request). */}
+          <View key={active?.tenantId ?? "workspace"} />
         </main>
       </div>
     </div>

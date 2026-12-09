@@ -1,12 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { HttpError } from "@/server/auth";
-import { fail } from "@/app/api/auth/[...action]/route";
+import { assertSameOrigin, ok, fail } from "@/server/http";
+import { enforceRateLimit, RL } from "@/server/rate-limit";
+import { leadSchema, newsletterSchema } from "@/server/schemas";
 
-const ok = (data: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ...data });
-
-// ─── GET /api/public/catalog — offerings + plans + solutions ────────────────
+// ─── GET /api/v1/public/catalog — offerings + plans + solutions ─────────────
 
 async function catalog() {
   const [offerings, plans] = await Promise.all([
@@ -27,19 +26,7 @@ async function catalog() {
   });
 }
 
-// ─── POST /api/public/leads — contact / quote requests ──────────────────────
-
-const leadSchema = z.object({
-  name: z.string().min(2, "Enter your name"),
-  email: z.string().email("Enter a valid email"),
-  company: z.string().optional().nullable(),
-  phone: z.string().optional().nullable(),
-  country: z.string().default("Kenya"),
-  serviceInterest: z.string().min(2, "Select a service"),
-  budgetKes: z.number().optional().nullable(),
-  message: z.string().min(10, "Tell us a little more (min 10 characters)"),
-  source: z.string().default("web"),
-});
+// ─── POST /api/v1/public/leads — contact / quote requests ───────────────────
 
 async function createLead(req: NextRequest) {
   const body = leadSchema.parse(await req.json());
@@ -59,26 +46,60 @@ async function createLead(req: NextRequest) {
   return ok({ id: lead.id, reference: `LEAD-${lead.id.slice(0, 8).toUpperCase()}` });
 }
 
+// ─── POST /api/v1/public/newsletter — The Build subscription ────────────────
+// Stored as a Lead (source=newsletter) so subscribers surface in the admin
+// sales pipeline; idempotent for repeat signups at the same address.
+
+async function subscribeNewsletter(req: NextRequest) {
+  const { email } = newsletterSchema.parse(await req.json());
+  const normalized = email.toLowerCase();
+  const existing = await db.lead.findFirst({
+    where: { email: normalized, source: "newsletter" },
+  });
+  if (existing) return ok({ already: true });
+  const lead = await db.lead.create({
+    data: {
+      name: "Newsletter subscriber",
+      email: normalized,
+      serviceInterest: "NEWSLETTER",
+      message: "Subscribed from the site footer form.",
+      source: "newsletter",
+    },
+  });
+  return ok({ reference: `LEAD-${lead.id.slice(0, 8).toUpperCase()}` });
+}
+
 // ─── dispatch ────────────────────────────────────────────────────────────────
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
   try {
     const { action } = await params;
     const path = action.join("/");
-    if (path === "catalog") return await catalog();
+    if (path === "catalog") {
+      enforceRateLimit(req, "public:catalog", RL.catalog);
+      return await catalog();
+    }
     throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
   try {
+    assertSameOrigin(req);
     const { action } = await params;
     const path = action.join("/");
-    if (path === "leads") return await createLead(req);
+    if (path === "leads") {
+      enforceRateLimit(req, "public:leads", RL.leads);
+      return await createLead(req);
+    }
+    if (path === "newsletter") {
+      enforceRateLimit(req, "public:newsletter", RL.newsletter);
+      return await subscribeNewsletter(req);
+    }
     throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }

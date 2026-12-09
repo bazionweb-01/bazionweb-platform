@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/s
 import { BrandLock } from "@/components/shared/bits";
 import { BackToTop, ScrollProgress } from "@/components/site/motion";
 import { navigate, useHashRoute, useSession } from "@/lib/store";
+import { apiPost, ApiError } from "@/lib/api-client";
 import { toast } from "sonner";
 import {
   Menu,
@@ -158,23 +159,30 @@ export function SiteHeader() {
 function NewsletterForm() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.includes("@")) {
+      toast.error("Enter a valid email address.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiPost<{ already?: boolean; reference?: string }>("/public/newsletter", { email });
+      setEmail("");
+      toast.success(
+        res.already
+          ? "You’re already on The Build — see you in the next issue."
+          : "Subscribed — welcome to The Build, our monthly notes."
+      );
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Could not subscribe right now. Please try again shortly.";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <form
-      className="mt-5 flex max-w-sm items-center gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!email.includes("@")) {
-          toast.error("Enter a valid email address.");
-          return;
-        }
-        setBusy(true);
-        setTimeout(() => {
-          setBusy(false);
-          setEmail("");
-          toast.success("Subscribed — welcome to The Build, our monthly notes.");
-        }, 500);
-      }}
-    >
+    <form className="mt-5 flex max-w-sm items-center gap-2" onSubmit={submit}>
       <Input
         type="email"
         value={email}

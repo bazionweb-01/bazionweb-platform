@@ -75,14 +75,40 @@ deep navy, azure/cyan gradients, green growth accents, red "WEB" highlights.
 prisma/schema.prisma        # 24-model unified schema (tenants, billing, delivery, ops)
 prisma/seed.ts              # price book + demo tenants/users/data
 src/app/page.tsx            # single route — hash-routed SPA
-src/app/api/{public,auth,client,admin}/  # REST endpoints (Zod-validated)
+src/app/api/route.ts        # API discovery index
+src/app/api/health/         # liveness/readiness probe (DB + release)
+src/app/api/v1/             # versioned API (auth/public/client/admin + OpenAPI doc)
+src/server/                 # platform kernel: auth, http envelopes, rate-limit, schemas, provisioning
+src/proxy.ts                # request-ID stamping for every API call
 src/components/site/        # public site (premium dark theme via .bz-public scope)
 src/components/app/         # client dashboard
 src/components/admin/      # admin console
 src/components/site/motion.tsx  # Reveal, CountUp, Marquee, Spotlight, Tilt, Gauge…
-src/lib/                    # api client, zustand session/hash-router, db
+src/lib/                    # api client (v1 + tenant selector), zustand session/hash-router, db
+Dockerfile                  # multi-stage build (bun build → non-root node runtime)
+docker-compose.yml          # production reference stack (image:-only, no build:)
+.github/workflows/           # PR validation (hosted) + release pipeline (local runner)
+.env.example                # required env template (never commit real .env)
+docs/deployment.md          # Docker/Dokploy/CI-CD operating reference
+docs/gap-analysis-v1.1.md   # document-vs-code gap matrix (implemented + phased)
 scripts/final-logo.py       # logo source → web assets pipeline
 ```
+
+## Platform API & security posture
+
+- **Base URL `/api/v1`** (Blueprint §9); discovery index at `/api`, health at `/api/health`,
+  server-owned OpenAPI 3.1 document at `/api/v1/openapi`.
+- Uniform `{ ok, error?, message?, requestId? }` envelopes; every response carries an
+  `x-request-id` correlation id.
+- Rate-limited sensitive endpoints (login/register/leads/newsletter; 429 + `Retry-After`),
+  origin-checked state-changing requests, strict security headers (CSP, HSTS, frame-deny).
+- Multi-workspace clients send an `x-tenant-id` selector header — verified against the
+  caller's memberships on **every** tenant-scoped request; invalid selectors fail closed.
+- Per-operation workspace RBAC (OWNER/ADMIN/EDITOR/VIEWER) on plan changes, payments,
+  vault secrets, team invitations, CMS publishing.
+- `VAULT_ENCRYPTION_KEY` is **required in production** (AES-256-GCM vault) — see `.env.example`.
+
+Deployment (build-once, immutable images, Dokploy) is documented in `docs/deployment.md`.
 
 ## Scripts
 

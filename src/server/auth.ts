@@ -92,10 +92,13 @@ export async function destroySession(): Promise<void> {
 export class HttpError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Present on 429 responses so the error envelope can emit Retry-After. */
+  retryAfterSec?: number;
+  constructor(status: number, code: string, message: string, retryAfterSec?: number) {
     super(message);
     this.status = status;
     this.code = code;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 
@@ -120,7 +123,12 @@ export type TenantContext = {
   otherTenants: { tenant: Tenant; role: string }[];
 };
 
-/** Resolves the caller's active tenant. TenantId must be a membership of the user. */
+/**
+ * Resolves the caller's active tenant (Master Blueprint §6.1 request sequence:
+ * a request-supplied tenant id is a *selector* — current membership is always
+ * verified server-side, and an invalid selector fails closed instead of
+ * silently falling back to another workspace).
+ */
 export async function resolveTenantContext(
   ctx: SessionContext | null,
   requestedTenantId?: string
@@ -133,10 +141,15 @@ export async function resolveTenantContext(
   if (memberships.length === 0) {
     throw new HttpError(403, "NO_TENANT", "Your account is not a member of any workspace yet.");
   }
-  let membership = requestedTenantId
-    ? memberships.find((m) => m.tenantId === requestedTenantId)
-    : undefined;
-  if (!membership) membership = memberships.find((m) => m.tenant.status === "ACTIVE") ?? memberships[0];
+  let membership: (typeof memberships)[number] | undefined;
+  if (requestedTenantId) {
+    membership = memberships.find((m) => m.tenantId === requestedTenantId);
+    if (!membership) {
+      throw new HttpError(403, "FORBIDDEN", "You are not a member of the requested workspace.");
+    }
+  } else {
+    membership = memberships.find((m) => m.tenant.status === "ACTIVE") ?? memberships[0];
+  }
   return {
     user: c.user,
     session: c.session,
@@ -204,14 +217,37 @@ export async function audit(params: {
 }
 
 // ─── Vault encryption (AES-256-GCM) ────────────────────────────────────────
+// Secrets must not live in the repository (Master Blueprint §14 gate: “no
+// committed secret”). The key is resolved lazily so production refuses to run
+// without an explicit VAULT_ENCRYPTION_KEY instead of silently encrypting
+// everything with a guessable development constant.
 
-const VAULT_KEY = createHash("sha256")
-  .update(process.env.VAULT_ENCRYPTION_KEY ?? "bazion-unified-vault-dev-key")
-  .digest();
+const VAULT_DEV_KEY_WARNING =
+  "[vault] VAULT_ENCRYPTION_KEY not set — using the development-only key. " +
+  "Set a real key (openssl rand -hex 32) before production.";
+
+let vaultKeyCache: Buffer | null = null;
+
+function vaultKey(): Buffer {
+  if (vaultKeyCache) return vaultKeyCache;
+  const raw = process.env.VAULT_ENCRYPTION_KEY;
+  if (!raw) {
+    if (process.env.NODE_ENV === "production") {
+      throw new HttpError(
+        500,
+        "VAULT_KEY_MISSING",
+        "VAULT_ENCRYPTION_KEY is required in production. Set it and restart the server."
+      );
+    }
+    console.warn(VAULT_DEV_KEY_WARNING);
+  }
+  vaultKeyCache = createHash("sha256").update(raw ?? "bazion-unified-vault-dev-key").digest();
+  return vaultKeyCache;
+}
 
 export function encryptSecret(plaintext: string): { encryptedValue: string; iv: string; authTag: string } {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", VAULT_KEY, iv);
+  const cipher = createCipheriv("aes-256-gcm", vaultKey(), iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return {
     encryptedValue: encrypted.toString("hex"),
@@ -221,7 +257,7 @@ export function encryptSecret(plaintext: string): { encryptedValue: string; iv: 
 }
 
 export function decryptSecret(encryptedValue: string, iv: string, authTag: string): string {
-  const decipher = createDecipheriv("aes-256-gcm", VAULT_KEY, Buffer.from(iv, "hex"));
+  const decipher = createDecipheriv("aes-256-gcm", vaultKey(), Buffer.from(iv, "hex"));
   decipher.setAuthTag(Buffer.from(authTag, "hex"));
   return Buffer.concat([
     decipher.update(Buffer.from(encryptedValue, "hex")),

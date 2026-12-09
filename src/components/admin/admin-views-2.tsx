@@ -524,7 +524,7 @@ export function AdminAudit() {
 
   useEffect(() => {
     const q = search ? `?action=${encodeURIComponent(search)}` : "";
-    fetch(`/api/admin/audit${q}`)
+    fetch(`/api/v1/admin/audit${q}`)
       .then((r) => r.json())
       .then((res) => setLogs(res.logs ?? []))
       .catch(() => toast.error("Could not load audit log"))

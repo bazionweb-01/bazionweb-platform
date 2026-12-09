@@ -6,7 +6,7 @@
 // Re-exports the legacy pricing surface (`pricingData.ts`, `priceBooks.ts`,
 // `plans.ts`, `servicesFamilyData.ts`, `solutionsData.ts`) with the SAME export
 // names + TypeScript shapes the ported components import — but with every VALUE
-// derived from the platform catalog (`../data` + `/api/public/catalog` via
+// derived from the platform catalog (`../data` + `/api/v1/public/catalog` via
 // useCatalog). No component ever hardcodes a price: everything flows through
 // the pure builders below.
 // ─────────────────────────────────────────────────────────────────────────────

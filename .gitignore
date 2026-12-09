@@ -32,6 +32,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -52,22 +53,5 @@ prompt
 server.log
 # Skills directory
 /skills/
-# local env & database
-.env
-.env.local
-db/
-*.db
-*.db-journal
-
-# workspace artifacts
-/tool-results/
-/tests/
-/examples/
-/mini-services/
-.zscripts/
-/download/
-/Caddyfile
-
-# workspace uploads & agent records
-/upload/
-/agent-ctx/
+# runtime database (regenerated via db:push + seed)
+/db

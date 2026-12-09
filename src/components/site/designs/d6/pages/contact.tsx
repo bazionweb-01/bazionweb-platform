@@ -106,7 +106,7 @@ function ContactForm() {
 
     setState("submitting");
     try {
-      const res = await fetch("/api/public/leads", {
+      const res = await fetch("/api/v1/public/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

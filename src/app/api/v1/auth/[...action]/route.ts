@@ -1,5 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import {
   audit,
@@ -12,40 +11,11 @@ import {
   verifyPassword,
 } from "@/server/auth";
 import { createProvisionedTenant } from "@/server/provisioning";
+import { assertSameOrigin, ok, fail } from "@/server/http";
+import { enforceRateLimit, RL } from "@/server/rate-limit";
+import { loginSchema, registerSchema } from "@/server/schemas";
 
-// ─── helpers ─────────────────────────────────────────────────────────────────
-
-const ok = (data: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ...data });
-
-export function fail(error: unknown) {
-  if (error instanceof HttpError) {
-    return NextResponse.json({ ok: false, error: error.code, message: error.message }, { status: error.status });
-  }
-  if (error instanceof z.ZodError) {
-    return NextResponse.json(
-      { ok: false, error: "VALIDATION", message: error.issues[0]?.message ?? "Invalid input" },
-      { status: 400 }
-    );
-  }
-  console.error("[api/auth]", error);
-  return NextResponse.json({ ok: false, error: "INTERNAL", message: "An unexpected error occurred." }, { status: 500 });
-}
-
-const registerSchema = z.object({
-  name: z.string().min(2, "Enter your full name"),
-  email: z.string().email("Enter a valid email"),
-  password: z.string().min(8, "Password must be at least 8 characters"),
-  businessName: z.string().min(2, "Enter your business or organization name"),
-  businessType: z.string().default("SME"),
-  country: z.string().default("Kenya"),
-});
-
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-});
-
-// ─── GET /api/auth/me ────────────────────────────────────────────────────────
+// ─── GET /api/v1/auth/me ────────────────────────────────────────────────────
 
 async function me() {
   const ctx = await getSessionContext();
@@ -88,7 +58,7 @@ async function me() {
   });
 }
 
-// ─── POST /api/auth/login ─────────────────────────────────────────────────────
+// ─── POST /api/v1/auth/login ─────────────────────────────────────────────────
 
 async function login(req: NextRequest) {
   const body = loginSchema.parse(await req.json());
@@ -112,7 +82,7 @@ async function login(req: NextRequest) {
   return ok();
 }
 
-// ─── POST /api/auth/register ──────────────────────────────────────────────────
+// ─── POST /api/v1/auth/register ──────────────────────────────────────────────
 
 async function register(req: NextRequest) {
   const body = registerSchema.parse(await req.json());
@@ -146,7 +116,7 @@ async function register(req: NextRequest) {
   return ok({ tenant: { id: provisioned.tenantId, slug: provisioned.slug } });
 }
 
-// ─── POST /api/auth/logout ────────────────────────────────────────────────────
+// ─── POST /api/v1/auth/logout ────────────────────────────────────────────────
 
 async function logout() {
   const ctx = await getSessionContext();
@@ -163,7 +133,7 @@ async function logout() {
   return ok();
 }
 
-// ─── POST /api/auth/exit-sandbox ─────────────────────────────────────────────
+// ─── POST /api/v1/auth/exit-sandbox ──────────────────────────────────────────
 
 async function exitSandbox() {
   const ctx = requireUser(await getSessionContext());
@@ -184,32 +154,38 @@ async function exitSandbox() {
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
   try {
+    enforceRateLimit(req, "auth:me", RL.read);
     const { action } = await params;
     const path = action.join("/");
     if (path === "me") return await me();
     throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
   try {
+    assertSameOrigin(req);
     const { action } = await params;
     const path = action.join("/");
     switch (path) {
       case "login":
+        enforceRateLimit(req, "auth:login", RL.login);
         return await login(req);
       case "register":
+        enforceRateLimit(req, "auth:register", RL.register);
         return await register(req);
       case "logout":
+        enforceRateLimit(req, "auth:logout", RL.logout);
         return await logout();
       case "exit-sandbox":
+        enforceRateLimit(req, "auth:logout", RL.logout);
         return await exitSandbox();
       default:
         throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
     }
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }

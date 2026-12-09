@@ -9,9 +9,8 @@ import {
   requirePlatformRole,
 } from "@/server/auth";
 import { MODULE_CATALOG } from "@/server/provisioning";
-import { fail } from "@/app/api/auth/[...action]/route";
-
-const ok = (data: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ...data });
+import { assertSameOrigin, ok, fail } from "@/server/http";
+import { enforceRateLimit, RL } from "@/server/rate-limit";
 
 type AdminCtx = { userId: string; name: string; email: string; role: string };
 
@@ -752,6 +751,7 @@ async function settings() {
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
   try {
+    enforceRateLimit(req, "admin:read", RL.read);
     await admin();
     const { action } = await params;
     const path = action.join("/");
@@ -771,12 +771,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acti
       default: throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
     }
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ action: string[] }> }) {
   try {
+    enforceRateLimit(req, "admin:write", RL.write);
+    assertSameOrigin(req);
     const ctx = await admin();
     const { action } = await params;
     const path = action.join("/");
@@ -802,6 +804,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
       default: throw new HttpError(404, "NOT_FOUND", "Unknown endpoint.");
     }
   } catch (e) {
-    return fail(e);
+    return fail(e, req);
   }
 }

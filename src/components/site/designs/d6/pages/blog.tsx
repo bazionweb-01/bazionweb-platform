@@ -6,9 +6,11 @@
 // notFound() → an in-page NotFound screen with a D6Link home.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { useState } from "react";
 import { ArrowRight, Clock } from "lucide-react";
 import { D6Link as Link } from "../router";
 import { Breadcrumbs, JsonLd } from "../ui";
+import { apiPost } from "@/lib/api-client";
 
 const posts = [
   {
@@ -89,6 +91,22 @@ const categories = ["All", "Managed Services", "Security", "Performance", "Maint
 
 export function BlogPage() {
   const [featured, ...rest] = posts;
+  const [email, setEmail] = useState("");
+  const [subState, setSubState] = useState<"idle" | "busy" | "done">("idle");
+
+  const subscribe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.includes("@")) return;
+    setSubState("busy");
+    try {
+      await apiPost("/public/newsletter", { email });
+      setSubState("done");
+      setEmail("");
+    } catch {
+      setSubState("idle");
+    }
+  };
+
   const staticPosts = posts.filter((p) =>
     [
       "why-smes-need-managed-website-services",
@@ -263,14 +281,25 @@ export function BlogPage() {
           <p className="text-slate-400 text-sm mb-6">
             No spam. One email a month with actionable tips for business website owners.
           </p>
-          <div className="flex gap-3">
-            <input
-              type="email"
-              placeholder="your@email.com"
-              className="input flex-1 bg-white/5 border-white/10 text-white placeholder-slate-500"
-            />
-            <button className="btn-primary shrink-0">Subscribe</button>
-          </div>
+          {subState === "done" ? (
+            <p className="text-sm font-medium text-[#2DD4BF]" role="status">
+              Subscribed — see you in the next issue.
+            </p>
+          ) : (
+            <form className="flex gap-3" onSubmit={subscribe}>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="your@email.com"
+                aria-label="Email for newsletter"
+                className="input flex-1 bg-white/5 border-white/10 text-white placeholder-slate-500"
+              />
+              <button type="submit" disabled={subState === "busy"} className="btn-primary shrink-0">
+                {subState === "busy" ? "Subscribing…" : "Subscribe"}
+              </button>
+            </form>
+          )}
         </div>
       </section>
     </>

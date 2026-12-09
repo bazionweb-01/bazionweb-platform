@@ -33,7 +33,7 @@ export function useAdminResource<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const refetch = () => {
-    fetch(`/api${path}`)
+    fetch(`/api/v1${path}`)
       .then(async (r) => {
         const body = await r.json();
         if (!r.ok || body.ok === false) throw new Error(body.message ?? "Failed");
@@ -51,7 +51,7 @@ export function useAdminResource<T>(path: string) {
 
 export async function adminPost<T = unknown>(path: string, body: unknown): Promise<T | null> {
   try {
-    const res = await fetch(`/api${path}`, {
+    const res = await fetch(`/api/v1${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
