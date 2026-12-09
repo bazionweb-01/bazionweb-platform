@@ -388,22 +388,18 @@ export function SiteView() {
         </div>
       ) : null}
 
-      <EditPageDialog page={editPage} onClose={() => { setEditPage(null); refetch(); }} />
+      {/* key-reset: opening a different page remounts the dialog so title/
+          content initialize from the freshly opened page (React "reset state
+          via key"). */}
+      <EditPageDialog key={editPage?.id ?? "closed"} page={editPage} onClose={() => { setEditPage(null); refetch(); }} />
     </div>
   );
 }
 
 function EditPageDialog({ page, onClose }: { page: SiteData["pages"][number] | null; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-
-  useEffect(() => {
-    if (page) {
-      setTitle(page.title);
-      setContent(page.content);
-    }
-  }, [page]);
+  const [title, setTitle] = useState(page?.title ?? "");
+  const [content, setContent] = useState(page?.content ?? "");
 
   const save = async (publish: boolean) => {
     if (!page) return;

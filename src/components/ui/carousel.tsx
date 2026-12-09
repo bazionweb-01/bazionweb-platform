@@ -95,12 +95,20 @@ function Carousel({
 
   React.useEffect(() => {
     if (!api) return
-    onSelect(api)
+    // Seed the scroll state without a synchronous setState inside the effect
+    // body (react-hooks/set-state-in-effect); the microtask still runs before
+    // the next paint, so no visible frame is skipped.
+    let active = true
+    queueMicrotask(() => {
+      if (active) onSelect(api)
+    })
     api.on("reInit", onSelect)
     api.on("select", onSelect)
 
     return () => {
+      active = false
       api?.off("select", onSelect)
+      api?.off("reInit", onSelect)
     }
   }, [api, onSelect])
 

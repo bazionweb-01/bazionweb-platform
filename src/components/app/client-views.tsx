@@ -335,7 +335,9 @@ export function BillingView() {
         </Card>
       </div>
 
-      <PayInvoiceDialog invoice={payInv} onClose={() => { setPayInv(null); refetch(); }} />
+      {/* key-reset: opening a different invoice remounts the dialog so its
+          method/phone state initializes fresh (React "reset state via key"). */}
+      <PayInvoiceDialog key={payInv?.id ?? "closed"} invoice={payInv} onClose={() => { setPayInv(null); refetch(); }} />
     </div>
   );
 }
@@ -403,13 +405,6 @@ function PayInvoiceDialog({ invoice, onClose }: { invoice: Invoice | null; onClo
   const [busy, setBusy] = useState(false);
   const [method, setMethod] = useState<"MPESA" | "CARD" | "BANK_TRANSFER">("MPESA");
   const [phone, setPhone] = useState("");
-
-  useEffect(() => {
-    if (invoice) {
-      setMethod("MPESA");
-      setPhone("");
-    }
-  }, [invoice]);
 
   const pay = async () => {
     if (!invoice) return;

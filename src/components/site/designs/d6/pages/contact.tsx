@@ -73,22 +73,16 @@ function ContactForm() {
   const isKe = market === "kenya";
   const { carePlans } = useD6Catalog();
   const searchParams = useD6SearchParams();
-  const [form, setForm] = useState<FormData>(initialData);
+  // Prefill service/plan from the deep-link query (?service=&plan=/package=)
+  // at mount — derived initial state instead of a setState-in-effect sync.
+  const [form, setForm] = useState<FormData>(() => ({
+    ...initialData,
+    service: searchParams.get("service") ?? initialData.service,
+    plan: searchParams.get("plan") || searchParams.get("package") || initialData.plan,
+  }));
   const [state, setState] = useState<FormState>("idle");
   const [errors, setErrors] = useState<Partial<FormData>>({});
   const [reference, setReference] = useState<string | null>(null);
-
-  useEffect(() => {
-    const serviceParam = searchParams.get("service");
-    const planParam = searchParams.get("plan") || searchParams.get("package");
-    if (serviceParam || planParam) {
-      setForm(prev => ({
-        ...prev,
-        service: serviceParam ? serviceParam : prev.service,
-        plan: planParam ? planParam : prev.plan,
-      }));
-    }
-  }, [searchParams]);
 
   function validate(): boolean {
     const e: Partial<FormData> = {};
