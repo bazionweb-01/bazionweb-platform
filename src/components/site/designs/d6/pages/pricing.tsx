@@ -266,7 +266,7 @@ export function PricingPage() {
           </h1>
 
           <p className="text-base md:text-lg text-slate-300 max-w-2xl mx-auto mb-6 leading-relaxed">
-            Configure your complete digital stack on one page — start with an existing or new website, attach your domain, select managed hosting, and optionally add ongoing care, then get an itemized quotation in the guided builder.
+            Configure your complete digital stack on one page — start with an existing or new website, attach your domain, select managed hosting, and complete the stack with an ongoing care plan, then get an itemized quotation in the guided builder.
           </p>
 
           {/* Clean, Localized Schedule Indicator */}
@@ -312,7 +312,7 @@ export function PricingPage() {
               {
                 step: 4 as const,
                 label: "4. Care Plan",
-                badge: "Optional",
+                badge: "Mandatory",
               },
             ].map((item) => {
               const isOpen = expandedStep === item.step;
@@ -1204,7 +1204,7 @@ export function PricingPage() {
               </div>
 
               {/* ══════════════════════════════════════════════════════════════════
-                  STEP 4: WEBSITE CARE & ONGOING MAINTENANCE — OPTIONAL
+                  STEP 4: WEBSITE CARE & ONGOING MAINTENANCE — MANDATORY (REQUIRED STACK)
                  ══════════════════════════════════════════════════════════════════ */}
               <div className="bg-white rounded-2xl border-2 border-slate-200/90 shadow-xs overflow-hidden">
                 <button
@@ -1232,9 +1232,9 @@ export function PricingPage() {
                           Step 4: Website Care &amp; Maintenance Plan
                         </span>
                         <span
-                          className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-500/20 text-slate-300 border border-slate-400/30"
+                          className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-400/30"
                         >
-                          Optional Step 4
+                          Mandatory Step 4
                         </span>
                       </div>
                       <p
@@ -1242,7 +1242,7 @@ export function PricingPage() {
                           expandedStep === 4 ? "text-slate-300" : "text-slate-500"
                         }`}
                       >
-                        Optional ongoing maintenance, WAF security, backups, and dedicated monthly engineering support hours.
+                        Ongoing maintenance, WAF security, backups, and dedicated monthly engineering support hours — every Bazion site ships with a care plan.
                       </p>
                     </div>
                   </div>
@@ -1423,7 +1423,7 @@ export function PricingPage() {
               },
               {
                 q: "What if I already have a website built and only need add-ons, domain, or hosting?",
-                a: "Select \"Existing Website / Web App (Bring Your Own)\" in Step 1 at zero base build cost. From there, you can attach any add-on upgrades, connect or register your domain in Step 2, choose your Managed Hosting package in Step 3, and optionally add a Care Plan in Step 4.",
+                a: "Select \"Existing Website / Web App (Bring Your Own)\" in Step 1 at zero base build cost. From there, you can attach any add-on upgrades, connect or register your domain in Step 2, choose your Managed Hosting package in Step 3, and complete the required stack with your Care Plan in Step 4.",
               },
               {
                 q: "What are the standard payment terms?",

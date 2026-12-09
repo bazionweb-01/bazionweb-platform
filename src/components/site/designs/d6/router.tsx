@@ -158,7 +158,9 @@ export function D6Link({
     const url = new URL(href, "https://d6.local");
     const pathname = url.pathname === "" ? "/" : url.pathname;
     if (pathname.startsWith("/portal")) {
-      window.location.hash = "#/app";
+      // /portal/invoices → the client app's billing view; other portal
+      // deep links → the workspace root. Auth redirects to login when needed.
+      window.location.hash = pathname.startsWith("/portal/invoices") ? "#/app/billing" : "#/app";
       return;
     }
     if (isWizardRoute(pathname)) {
@@ -224,7 +226,7 @@ export function D6Link({
   if (pathname.startsWith("/portal")) {
     return (
       <a
-        href="#/app"
+        href={pathname.startsWith("/portal/invoices") ? "#/app/billing" : "#/app"}
         className={className}
         onClick={handleClick}
         aria-label={ariaLabel}

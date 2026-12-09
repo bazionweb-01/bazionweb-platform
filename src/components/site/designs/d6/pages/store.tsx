@@ -266,7 +266,7 @@ export function StorePage() {
         id: "plans",
         label: "4. Care Plans",
         icon: Wrench,
-        badge: careSatisfied ? "Done" : "Optional",
+        badge: careSatisfied ? "Done" : "Required",
         href: "#plans",
       },
     ],
@@ -1285,7 +1285,7 @@ export function StorePage() {
           </section>
 
           {/* ══════════════════════════════════════════════════════════════════
-              STEP 4: WEBSITE CARE & MAINTENANCE PLAN (OPTIONAL)
+              STEP 4: WEBSITE CARE & MAINTENANCE PLAN (REQUIRED — MUST-HAVE STACK)
              ══════════════════════════════════════════════════════════════════ */}
           <section
             id="plans"
@@ -1313,7 +1313,7 @@ export function StorePage() {
                   {COMMERCIAL_FLOW_STEPS[3].title}
                 </span>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/40 px-2.5 py-0.5">
-                  Step 4 · Optional
+                  Step 4 · Required
                 </span>
                 {planSelection && (
                   <span className="text-xs font-bold text-teal-300 bg-white/10 px-2.5 py-0.5 rounded-full">
@@ -1332,18 +1332,8 @@ export function StorePage() {
               <div className="px-6 pb-6 border-t border-slate-100 pt-5 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <p className="text-xs sm:text-sm text-slate-600">
-                    Optional ongoing maintenance that keeps your site updated, backed up, and secure. You can add a
-                    care plan below or proceed with the standard post-launch warranty.
+                    Ongoing maintenance that keeps your site updated, backed up, and secure. Pick your care plan below — every Bazion site ships with one (defect warranty included on top).
                   </p>
-                  {planSelection && (
-                    <button
-                      type="button"
-                      onClick={() => setPlanSelection(null)}
-                      className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 shrink-0"
-                    >
-                      Skip Care Plan (Warranty Only)
-                    </button>
-                  )}
                 </div>
 
                 {/* Interactive Commitment Cycle Selector for Care Plans */}

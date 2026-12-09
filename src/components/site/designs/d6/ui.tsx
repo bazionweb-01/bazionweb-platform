@@ -726,7 +726,10 @@ export function ClientJourneyProgress({
                       className="block h-full outline-hidden focus-visible:ring-2 focus-visible:ring-teal-400 rounded-xl"
                       onClick={(e) => {
                         e.preventDefault();
-                        useWizard.getState().openWizard({ family: "ADVICE" });
+                        // Resume the visitor's persisted builder (the source
+                        // of truth for the quotation flow) instead of forcing
+                        // the ADVICE intent over an in-progress stack.
+                        useWizard.getState().openWizard();
                       }}
                     >
                       {StepContent}

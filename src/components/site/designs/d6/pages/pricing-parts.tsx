@@ -334,11 +334,11 @@ export function PricingWizardSummary({
               <Server className="h-3.5 w-3.5 ml-auto text-slate-400 shrink-0" />
             </li>
 
-            {/* Step 4: Care Plan (Optional) */}
-            <li className="flex items-start gap-2 text-xs rounded-xl px-3 py-2 border transition-colors border-slate-200 bg-slate-50 text-slate-700">
-              <Wrench className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+            {/* Step 4: Care Plan (Required — must-have stack) */}
+            <li className="flex items-start gap-2 text-xs rounded-xl px-3 py-2 border transition-colors border-amber-200 bg-amber-50/70 text-amber-900">
+              <CircleAlert className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
               <span className="font-semibold flex-1">
-                4. Care plan — optional (Warranty included){" "}
+                4. Choose care plan — required{" "}
                 <button
                   type="button"
                   onClick={() => onSelectStep("plans")}
@@ -347,13 +347,14 @@ export function PricingWizardSummary({
                   (add care)
                 </button>
               </span>
+              <Wrench className="h-3.5 w-3.5 ml-auto text-slate-400 shrink-0" />
             </li>
           </ul>
         </div>
 
         {/* Builder hint (the legacy empty-cart guidance) */}
         <p className="text-xs text-slate-500 text-center py-3">
-          Start at Step 1 (Website/App), then pick your Domain (Step 2), Hosting (Step 3), and Care Plan (Step 4) — the complete stack, configured in the guided builder.
+          Start at Step 1 (Website/App), then pick your Domain (Step 2), Hosting (Step 3), and Care Plan (Step 4) — the complete required stack, configured in the guided builder.
         </p>
 
         {/* Schedule note (the legacy totals block) */}
@@ -380,7 +381,7 @@ export function PricingWizardSummary({
         </button>
         <p className="text-[11px] rounded-xl border border-amber-200 bg-amber-50/70 text-amber-900 px-3 py-2 leading-relaxed">
           Recommended order: <strong>1. Website/App</strong> (new build or existing website) &rarr;{" "}
-          <strong>2. Domain</strong> (existing or new) &rarr; <strong>3. Hosting</strong>. Step 4 (Care Plan) is optional.
+          <strong>2. Domain</strong> (existing or new) &rarr; <strong>3. Hosting</strong> &rarr; <strong>4. Care Plan</strong> — every Bazion site ships with the complete stack (wizard-enforced, warranty included).
         </p>
       </div>
     </section>
