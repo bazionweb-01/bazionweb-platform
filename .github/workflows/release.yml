@@ -211,7 +211,10 @@ jobs:
           exit-code: 1
 
       - name: Upload Trivy scan report
+        # Evidence must survive the gate: run even when the scan trips
+        # (exit-code 1) so the SARIF that explains the failure is reviewable.
         # TODO(production): pin to full commit SHA — see header warning.
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: trivy-image-scan
