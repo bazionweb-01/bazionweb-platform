@@ -185,10 +185,10 @@ jobs:
         # Gate: exit-code 1 fails the release on CRITICAL/HIGH findings with
         # an available fix (ignore-unfixed: true ignores unfixed/UNKNOWN
         # findings — they remain visible in the uploaded SARIF report).
-        # TODO(production): pin to full commit SHA — see header warning.
-        # (If the @0.28 minor tag is ever unresolved on the runner, reference
-        # the patch tag @0.28.0 — then pin THAT to its commit SHA.)
-        uses: aquasecurity/trivy-action@0.28
+        # Pinned to the commit SHA of tag v0.36.0 — the action repo publishes
+        # only vX.Y.Z tags (no floating minor tag), which is why @0.28 could
+        # not resolve on the runner.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
           scanners: vuln
