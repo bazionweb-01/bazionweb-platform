@@ -53,5 +53,5 @@ prompt
 server.log
 # Skills directory
 /skills/
-# runtime database (regenerated via db:push + seed)
-/db
+# next 16.5+ auto-generates this on dev start (agentRules)
+AGENTS.md

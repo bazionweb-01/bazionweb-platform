@@ -83,6 +83,15 @@ RUN addgroup -g 101 -S next \
 # be empty in the image — the production volume (bazion-data:/app/db) mounts
 # over it and carries the real database between releases.
 
+# Strip the bundled npm toolchain from the runtime image. The standalone
+# server runs `node server.js` directly — nothing invokes npm/npx at
+# runtime — while npm's own bundled dependency tree
+# (/usr/local/lib/node_modules/npm) carries dozens of DoS-class CVEs that
+# would otherwise trip the release Trivy gate despite being unreachable.
+RUN rm -rf /usr/local/lib/node_modules/npm \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx \
+          /usr/local/bin/npm-cli.js /usr/local/bin/npx-cli.js
+
 # Copy the standalone server tree. package.json's build script already copies
 # .next/static and public INTO .next/standalone; the two extra COPYs below are
 # belt-and-braces so the runtime layout is correct even if that script changes.

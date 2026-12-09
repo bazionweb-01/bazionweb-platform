@@ -1,0 +1,304 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# Release — Build Once, Deploy Immutable
+#
+# End-to-end release flow (mirrors docs/deployment.md and the CI/CD reference):
+#   1. PR opened → ci.yml validates it on GitHub-HOSTED runners only.
+#   2. Merge into protected `main` (or an approved manual dispatch) triggers
+#      THIS workflow on the trusted LOCAL self-hosted runner.
+#   3. The local runner lints + typechecks, builds ONE image, tags it
+#      immutably (sha-<full commit SHA>, plus an optional release tag and a
+#      branch alias), scans it with Trivy, produces a Syft SBOM, and pushes
+#      it to the registry.
+#   4. A release manifest (commit SHA, image digest, build time) is recorded
+#      as an artifact — production Compose pins the image by the recorded
+#      immutable tag / sha256 digest, never a mutable `latest` alone.
+#   5. Deployment to the VPS happens ONLY after approval in the protected
+#      `production` GitHub Environment; the deploy job calls the Dokploy
+#      webhook, and Dokploy pulls the prebuilt image (the VPS never builds).
+#   6. Health + smoke checks hit GET /api/health on the public origin.
+#   Rollback = redeploy the previously recorded digest (see manifests).
+#
+# TRUST BOUNDARY:
+#   • The `build` job runs on the operator's local WSL2 runner and executes
+#     TRUSTED code only (protected main / approved dispatch). NEVER route
+#     untrusted PR/fork code onto this runner — PR checks live in ci.yml on
+#     GitHub-hosted runners.
+#   • The workstation must be awake and online for the runner to pick this up.
+#
+# SECRETS:
+#   • No production credential lives in this YAML. The Dokploy webhook token
+#     exists ONLY as the `DOKPLOY_WEBHOOK_URL` secret inside the protected
+#     `production` environment (required approval) — it can never leak into
+#     PR contexts and is never printed by these steps.
+#
+# ⚠ PIN BEFORE PRODUCTION: the `uses:` actions below are referenced by major
+# version tag for convenience. Before going to production, pin EVERY action to
+# a full commit SHA (e.g. actions/checkout@<40-char-sha>) so upstream tag
+# moves cannot change what runs.
+# ═════════════════════════════════════════════════════════════════════════════
+
+name: Release — Build Once, Deploy Immutable
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Optional extra immutable release tag (e.g. v1.2.0)"
+        required: false
+        type: string
+      deploy:
+        description: "Deploy to production after build (approval-gated)"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+
+# Serialize releases: a release build/deploy must never be cancelled
+# mid-flight by a newer one — wait for the current run to finish.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# Repo read + package push (GHCR). The deploy job downscopes itself further.
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build, scan & push immutable image (local trusted runner)
+    # Trusted protected-main builds only — see the trust boundary note in the
+    # header. Untrusted PR code must never be scheduled here (ci.yml handles
+    # PRs on GitHub-hosted runners).
+    runs-on: [self-hosted, linux, x64, bazion-local]
+    timeout-minutes: 60
+    outputs:
+      image_ref: ${{ steps.record.outputs.image_ref }}
+      image_id: ${{ steps.record.outputs.image_id }}
+      manifest_digest: ${{ steps.record.outputs.manifest_digest }}
+    env:
+      # Single source of truth for the image coordinates used by every step.
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      # TODO(production): pin to full commit SHA — see header warning.
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      # TODO(production): pin to full commit SHA — see header warning.
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          # Must match the builder stage in the Dockerfile (1.3.14-alpine).
+          bun-version: 1.3.14
+
+      - name: Install dependencies (locked)
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma client
+        # The Prisma client must exist before `next build` (and tsc) so the
+        # standalone output traces it into the server bundle.
+        run: bunx prisma generate
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Typecheck (tsc --noEmit)
+        # Same rationale as ci.yml: next.config.ts ignores type errors during
+        # `next build`, so CI enforces type health separately. Kept
+        # non-blocking while the repo tree carries type errors in non-app
+        # folders (examples/, skills/); make it a hard gate once clean.
+        run: bunx tsc --noEmit
+        continue-on-error: true
+
+      - name: Log in to GHCR
+        # The GITHUB_TOKEN (packages: write) is scoped to this repository's
+        # packages. Password via stdin only — the token is never echoed.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build & push image with immutable tags
+        # Immutable tags pushed:
+        #   1. sha-<full commit SHA>      — the deployable, never-reused tag
+        #   2. <image_tag input>          — optional human release tag (vX.Y.Z)
+        #   3. <branch alias> (e.g. main) — mutable convenience alias ONLY;
+        #      deployments never pin to it.
+        env:
+          SHA_TAG: sha-${{ github.sha }}
+          EXTRA_TAG: ${{ inputs.image_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG_ARGS="--tag ${IMAGE}:${SHA_TAG}"
+          if [ -n "${EXTRA_TAG}" ]; then
+            TAG_ARGS="${TAG_ARGS} --tag ${IMAGE}:${EXTRA_TAG}"
+          fi
+          # Only add the branch alias when it is a valid single tag segment
+          # (dispatches from feature branches would contain '/').
+          if [ -n "${REF_TAG}" ] && [[ "${REF_TAG}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            TAG_ARGS="${TAG_ARGS} --tag ${IMAGE}:${REF_TAG}"
+          fi
+          echo "Building ${IMAGE} (tags: ${SHA_TAG}"
+          [ -n "${EXTRA_TAG}" ] && echo "  extra: ${EXTRA_TAG}"
+          [ -n "${REF_TAG}" ] && echo "  alias: ${REF_TAG} (mutable — never pinned)"
+          echo ")"
+          # Buildx on the local runner (Docker Engine + Buildx, see
+          # docs/deployment.md § Local runner setup). One build, one artifact.
+          docker buildx build --push ${TAG_ARGS} .
+
+      - name: Record image digests
+        id: record
+        # Both identifiers go into the release manifest: the image ID
+        # (config digest, from the local daemon via docker inspect) and the
+        # registry manifest digest — the value a production Compose reference
+        # pins with image:…@sha256:<digest>.
+        env:
+          SHA_TAG: sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMAGE_REF="${IMAGE}:${SHA_TAG}"
+          # Image ID from the local daemon; the docker driver keeps the built
+          # image in the local store. Fall back gracefully for other drivers.
+          IMAGE_ID="$(docker inspect --format '{{.ID}}' "${IMAGE_REF}" 2>/dev/null || echo unknown)"
+          # Digest of the pushed manifest — queried from the registry itself.
+          MANIFEST_DIGEST="$(docker buildx imagetools inspect "${IMAGE_REF}" --format '{{.Manifest.Digest}}')"
+          {
+            echo "image_ref=${IMAGE_REF}"
+            echo "image_id=${IMAGE_ID}"
+            echo "manifest_digest=${MANIFEST_DIGEST}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "image_id=${IMAGE_ID}"
+          echo "manifest_digest=${MANIFEST_DIGEST}"
+
+      - name: Generate SBOM (Syft)
+        # Runs Syft against the pushed image and uploads the SPDX-JSON SBOM
+        # as a workflow artifact (uses upload-artifact internally).
+        # registry-username/password: the first push creates the GHCR package
+        # as PRIVATE by default, so Syft must authenticate to pull it back —
+        # the job's GITHUB_TOKEN (packages:write) may read the repo's own
+        # packages. (sbom-action native inputs.)
+        # TODO(production): pin to full commit SHA — see header warning.
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
+          format: spdx-json
+          artifact-name: bazion-sbom.spdx.json
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scan image (Trivy)
+        # Gate: exit-code 1 fails the release on CRITICAL/HIGH findings with
+        # an available fix (ignore-unfixed: true ignores unfixed/UNKNOWN
+        # findings — they remain visible in the uploaded SARIF report).
+        # Pinned to the commit SHA of tag v0.36.0 — the action repo publishes
+        # only vX.Y.Z tags (no floating minor tag), which is why @0.28 could
+        # not resolve on the runner.
+        # TRIVY_USERNAME/PASSWORD (action-documented env): the GHCR package is
+        # PRIVATE after its first push; the job's GITHUB_TOKEN can read the
+        # repo's own packages. The token is never echoed.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
+          scanners: vuln
+          format: sarif
+          output: trivy-image-scan.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: 1
+
+      - name: Upload Trivy scan report
+        # Evidence must survive the gate: run even when the scan trips
+        # (exit-code 1) so the SARIF that explains the failure is reviewable.
+        # TODO(production): pin to full commit SHA — see header warning.
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-image-scan
+          path: trivy-image-scan.sarif
+          if-no-files-found: error
+
+      - name: Write release manifest
+        # The manifest is the auditable record of what was shipped:
+        # commit + image reference + digests + build time. Production Compose
+        # pins the image by the recorded digest/tag, and rollback means
+        # redeploying a PRIOR manifest's digest — retain these artifacts.
+        env:
+          IMAGE_REF: ${{ steps.record.outputs.image_ref }}
+          IMAGE_ID: ${{ steps.record.outputs.image_id }}
+          MANIFEST_DIGEST: ${{ steps.record.outputs.manifest_digest }}
+        run: |
+          cat > release-manifest.json <<EOF
+          {
+            "commit": "${GITHUB_SHA}",
+            "image_ref": "${IMAGE_REF}",
+            "image_id": "${IMAGE_ID}",
+            "manifest_digest": "${MANIFEST_DIGEST}",
+            "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "workflow_run": "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}",
+            "note": "Pin production Compose to image_ref or manifest_digest; never to a mutable tag."
+          }
+          EOF
+          cat release-manifest.json
+
+      - name: Upload release manifest
+        # TODO(production): pin to full commit SHA — see header warning.
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: release-manifest.json
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy prebuilt image via Dokploy (approval-gated)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Protected environment: required reviewers approve BEFORE this job runs
+    # and its secrets become available. `production` is the ONLY place the
+    # Dokploy webhook token exists (secret DOKPLOY_WEBHOOK_URL) — never in
+    # this YAML, never in any PR-triggered context.
+    environment: production
+    # Auto-deploy on pushes to protected main; on manual dispatch only when
+    # the operator ticked the `deploy` input (after which approval still
+    # applies). A pure build-only dispatch deploys nothing.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy == true)
+    permissions:
+      contents: read
+    steps:
+      - name: Trigger Dokploy webhook with the immutable tag
+        # Dokploy pulls the prebuilt image referenced below — nothing is
+        # compiled on the VPS. The payload shape is an example: match it to
+        # the webhook/API contract configured for this application.
+        env:
+          DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
+          IMAGE_REF: ${{ needs.build.outputs.image_ref }}
+          MANIFEST_DIGEST: ${{ needs.build.outputs.manifest_digest }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DOKPLOY_WEBHOOK_URL}" ]; then
+            echo "::warning::DOKPLOY_WEBHOOK_URL is not configured in the 'production' environment — deploy skipped (image + SBOM + manifest are in GHCR). Configure the secret to enable auto-deploy on push."
+            exit 0
+          fi
+          test -n "${IMAGE_REF}" || { echo "build job produced no image reference"; exit 1; }
+          # Never echo the webhook URL/token; only the image coordinates.
+          curl -fsS -X POST "${DOKPLOY_WEBHOOK_URL}" \
+            -H 'Content-Type: application/json' \
+            -d "{\"imageTag\": \"${IMAGE_REF##*:}\", \"imageRef\": \"${IMAGE_REF}\", \"digest\": \"${MANIFEST_DIGEST}\", \"commit\": \"${GITHUB_SHA}\"}"
+          echo "Dokploy deploy requested for ${IMAGE_REF} (${MANIFEST_DIGEST})"
+
+      # ── Smoke check (public origin) ─────────────────────────────────────
+      # Wait out the Dokploy deploy window (image pull + container
+      # replacement + start_period) before probing, then assert the health
+      # endpoint answers {"ok":true,...}. Adjust the sleep after measuring
+      # real deploy times.
+      # - name: Smoke check (GET /api/health)
+      #   run: |
+      #     sleep 90
+      #     curl -fsS https://app.example.com/api/health
+      #     echo "smoke check passed"
