@@ -281,12 +281,38 @@ jobs:
           MANIFEST_DIGEST: ${{ needs.build.outputs.manifest_digest }}
         run: |
           set -euo pipefail
-          test -n "${DOKPLOY_WEBHOOK_URL}" || { echo "DOKPLOY_WEBHOOK_URL secret is not set in the 'production' environment"; exit 1; }
-          test -n "${IMAGE_REF}" || { echo "build job produced no image reference"; exit 1; }
-          # Never echo the webhook URL/token; only the image coordinates.
-          curl -fsS -X POST "${DOKPLOY_WEBHOOK_URL}" \
-            -H 'Content-Type: application/json' \
-            -d "{\"imageTag\": \"${IMAGE_REF##*:}\", \"imageRef\": \"${IMAGE_REF}\", \"digest\": \"${MANIFEST_DIGEST}\", \"commit\": \"${GITHUB_SHA}\"}"
+          if [ -z "${DOKPLOY_WEBHOOK_URL}" ]; then
+            echo "::warning::DOKPLOY_WEBHOOK_URL is not configured in the 'production' environment — deploy skipped (image + SBOM + manifest are in GHCR). Configure the secret to enable auto-deploy on push."
+            exit 0
+          fi
+          test -n "${IMAGE_REF}" || { echo "::error::Build job produced no image reference — deploy aborted."; exit 1; }
+
+          # Secrets are pasted by hand: strip stray whitespace/newlines and
+          # validate the shape BEFORE curl turns them into an opaque exit 3.
+          WEBHOOK="$(printf '%s' "${DOKPLOY_WEBHOOK_URL}" | tr -d '[:space:]')"
+          if [[ ! "${WEBHOOK}" =~ ^https?:// ]]; then
+            echo "::error::DOKPLOY_WEBHOOK_URL is not a valid http(s) URL — re-enter the secret (likely trailing whitespace or a missing scheme)."
+            exit 1
+          fi
+
+          echo "Calling Dokploy webhook for ${IMAGE_REF} (${MANIFEST_DIGEST})"
+          # Three attempts with a clear terminal diagnosis: a transient
+          # network blip on the GitHub-hosted runner must not fail a release,
+          # while a genuinely unreachable webhook must fail LOUDLY with an
+          # actionable message instead of a bare "exit code 1".
+          attempt=1
+          until curl -fsS --connect-timeout 10 --max-time 60 -X POST "${WEBHOOK}" \
+              -H 'Content-Type: application/json' \
+              -d "{\"imageTag\": \"${IMAGE_REF##*:}\", \"imageRef\": \"${IMAGE_REF}\", \"digest\": \"${MANIFEST_DIGEST}\", \"commit\": \"${GITHUB_SHA}\"}"; do
+            code=$?
+            if [ "${attempt}" -ge 3 ]; then
+              echo "::error::Dokploy webhook unreachable after ${attempt} attempts (curl exit ${code}: 6=host not resolved, 7=connection refused, 22=HTTP error status, 28=timeout). Check that the webhook URL is correct and the Dokploy endpoint is reachable from the public internet."
+              exit 1
+            fi
+            echo "Webhook attempt ${attempt} failed (curl exit ${code}) — retrying in 10s…"
+            attempt=$((attempt + 1))
+            sleep 10
+          done
           echo "Dokploy deploy requested for ${IMAGE_REF} (${MANIFEST_DIGEST})"
 
       # ── Smoke check (public origin) ─────────────────────────────────────

@@ -64,14 +64,31 @@ export function clientIp(req: NextRequest): string {
 }
 
 /**
- * CSRF defense-in-depth (OWASP ASVS V5): when a browser sends an Origin header
- * on a state-changing request, it must match the serving host. Session cookies
- * are already SameSite=Lax; this rejects any residual cross-site form post.
- * Non-browser clients without an Origin header are unaffected.
+ * CSRF defense-in-depth (OWASP ASVS V5): reject cross-site state-changing calls.
+ *
+ * Two layers, in order of authority:
+ *   1. Sec-Fetch-Site — the browser's own attestation of the request's site
+ *      relationship (Fetch Metadata; scripts cannot forge it). Checked first
+ *      because it survives edge proxies that REWRITE the Host header (preview
+ *      gateways do exactly that), which silently defeats host comparison.
+ *   2. Host comparison — legacy fallback for browsers predating Fetch
+ *      Metadata: the Origin host must match the serving/forwarded host chain.
+ * Session cookies are already SameSite=Lax; this rejects any residual
+ * cross-site form post. Non-browser clients without an Origin header are
+ * unaffected.
  */
 export function assertSameOrigin(req: NextRequest): void {
   const origin = req.headers.get("origin");
   if (!origin) return;
+
+  const site = req.headers.get("sec-fetch-site");
+  if (site) {
+    // same-origin / same-site / none are non-attacker relationships;
+    // anything else (cross-site, or an unrecognized value) is rejected.
+    if (site === "same-origin" || site === "same-site" || site === "none") return;
+    throw new HttpError(403, "ORIGIN_FORBIDDEN", "Cross-site requests are not allowed.");
+  }
+
   let host: string;
   try {
     host = new URL(origin).host;

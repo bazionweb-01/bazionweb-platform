@@ -30,6 +30,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Let the sandbox preview gateway load Next.js dev resources (fonts) cross-origin.
+  allowedDevOrigins: ["preview-chat-d62cdb13-a84b-48a7-bd3b-1afc9c8d37bc.space-z.ai"],
   typescript: {
     ignoreBuildErrors: true,
   },

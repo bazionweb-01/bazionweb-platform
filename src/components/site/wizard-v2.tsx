@@ -499,7 +499,7 @@ export function WizardHost() {
                 ) : steps[stepIdx - 1] === "Setup" ? (
                   <StepSetup isDark={isDark} flash={flash} loading={loading} offerings={offerings} plans={plans} />
                 ) : steps[stepIdx - 1] === "Details" ? (
-                  <StepDetails isDark={isDark} flash={flash} />
+                  <StepDetails isDark={isDark} flash={flash} onEnter={goNext} />
                 ) : (
                   <StepReview isDark={isDark} totals={totals} offerings={offerings} plans={plans} />
                 )}
@@ -572,709 +572,712 @@ export function WizardHost() {
       </DialogContent>
     </Dialog>
   );
+}
 
-  // ── nested step views (close over builder state) ──
+// ── step views (module scope — stable component identity across re-renders keeps input focus) ──
 
-  function StepWebsite({ isDark, flash, offerings, plans }: { isDark: boolean; flash: string | null; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
-    function pick(t: (typeof SERVICE_TILES)[number]) {
-      builder.patch({
-        intent: t.intent,
-        buildFamily: t.family,
-        offeringCode: t.intent === "BUILD" ? null : builder.offeringCode,
-        step: 2, // selecting IS advancing — zero extra clicks
-      });
-    }
-    return (
-      <div id="wz-website" className={cn("rounded-2xl", flash === "website" && "animate-pulse ring-2 ring-rose-400")}>
-        <StepHeading
-          isDark={isDark}
-          title="What are we building?"
-          sub="Every business needs the same four things — website, domain, hosting, care. Start with the website."
-        />
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {SERVICE_TILES.map((t) => {
-            const active =
-              builder.intent === t.intent &&
-              (t.intent !== "BUILD" || builder.buildFamily === t.family);
-            const from = t.family ? familyMin(t.family, offerings, plans) : t.intent === "ADDONS" ? familyMin("ADDON", offerings, plans) : "";
-            return (
-              <button
-                key={t.title}
-                onClick={() => pick(t)}
-                aria-pressed={active}
+function StepWebsite({ isDark, flash, offerings, plans }: { isDark: boolean; flash: string | null; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+  const builder = useBuilder();
+  function pick(t: (typeof SERVICE_TILES)[number]) {
+    builder.patch({
+      intent: t.intent,
+      buildFamily: t.family,
+      offeringCode: t.intent === "BUILD" ? null : builder.offeringCode,
+      step: 2, // selecting IS advancing — zero extra clicks
+    });
+  }
+  return (
+    <div id="wz-website" className={cn("rounded-2xl", flash === "website" && "animate-pulse ring-2 ring-rose-400")}>
+      <StepHeading
+        isDark={isDark}
+        title="What are we building?"
+        sub="Every business needs the same four things — website, domain, hosting, care. Start with the website."
+      />
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {SERVICE_TILES.map((t) => {
+          const active =
+            builder.intent === t.intent &&
+            (t.intent !== "BUILD" || builder.buildFamily === t.family);
+          const from = t.family ? familyMin(t.family, offerings, plans) : t.intent === "ADDONS" ? familyMin("ADDON", offerings, plans) : "";
+          return (
+            <button
+              key={t.title}
+              onClick={() => pick(t)}
+              aria-pressed={active}
+              className={cn(
+                "flex items-center gap-3.5 rounded-xl border p-3.5 text-left transition-all",
+                active
+                  ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06] ring-1 ring-[color:var(--wz-accent)]"
+                  : isDark
+                    ? "border-white/10 hover:border-white/25 hover:bg-white/5"
+                    : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
+              )}
+            >
+              <span
                 className={cn(
-                  "flex items-center gap-3.5 rounded-xl border p-3.5 text-left transition-all",
-                  active
-                    ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06] ring-1 ring-[color:var(--wz-accent)]"
-                    : isDark
-                      ? "border-white/10 hover:border-white/25 hover:bg-white/5"
-                      : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
+                  "grid size-10 shrink-0 place-items-center rounded-lg",
+                  active ? "bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]" : isDark ? "bg-white/8 text-slate-300" : "bg-slate-100 text-slate-600"
                 )}
               >
-                <span
-                  className={cn(
-                    "grid size-10 shrink-0 place-items-center rounded-lg",
-                    active ? "bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]" : isDark ? "bg-white/8 text-slate-300" : "bg-slate-100 text-slate-600"
-                  )}
-                >
-                  <t.icon size={19} strokeWidth={1.9} />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{t.title}</span>
-                  <span className={cn("block truncate text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-                    {t.intent === "EXISTING" ? "Free audit · free migration" : t.blurb}
-                    {from && !active ? ` · ${from}` : ""}
-                  </span>
-                </span>
-                {active && <Check size={16} className="ml-auto shrink-0 text-[color:var(--wz-accent)]" />}
-              </button>
-            );
-          })}
-        </div>
-        <button
-          onClick={() => builder.patch({ intent: "ADVICE", step: 1 })}
-          className={cn(
-            "mt-3 flex w-full items-center gap-3 rounded-xl border border-dashed p-3.5 text-left transition-colors",
-            isDark ? "border-white/15 hover:bg-white/5" : "border-slate-300 hover:bg-slate-50"
-          )}
-        >
-          <HelpCircle size={19} className={isDark ? "text-slate-400" : "text-slate-500"} />
-          <span className="text-sm">
-            <span className="font-semibold">Not sure? Advise me — free consultation.</span>{" "}
-            <span className={isDark ? "text-slate-400" : "text-slate-500"}>Skip straight to details; we&apos;ll recommend the right stack.</span>
-          </span>
-        </button>
-      </div>
-    );
-  }
-
-  function StepPackage({ isDark, flash, loading, offerings }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[] }) {
-    const s = builder;
-    if (s.intent === "EXISTING") {
-      // Existing site — takeover is free: audit + free migration, then pick care in Setup.
-      return (
-        <div>
-          <StepHeading
-            isDark={isDark}
-            title="Your site, taken over"
-            sub="Free audit, free migration, zero downtime — you keep your content and your domain."
-          />
-          <div className={cn("rounded-xl border p-4", isDark ? "border-white/10 bg-white/[0.03]" : "border-slate-200 bg-slate-50")}>
-            <div className="flex items-start gap-3">
-              <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-500")}>
-                <ArrowRightLeft size={19} />
+                <t.icon size={19} strokeWidth={1.9} />
               </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">Existing Site Takeover — free</p>
-                <p className={cn("mt-0.5 text-xs leading-relaxed", isDark ? "text-slate-400" : "text-slate-500")}>
-                  {POLICIES.migration.body} Next you&apos;ll pick your domain, hosting and care plan.
-                </p>
-                <ul className="mt-2 flex flex-wrap gap-1.5">
-                  {["Compatibility & DNS audit", "Zero-downtime migration", "SSL readiness check", "24–48h typical switch"].map((f) => (
-                    <li key={f} className={cn("rounded-full px-2 py-0.5 text-[10.5px]", isDark ? "bg-white/8 text-slate-300" : "bg-white text-slate-600")}>
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-          <AddonPicker isDark={isDark} loading={loading} offerings={offerings} />
-        </div>
-      );
-    }
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{t.title}</span>
+                <span className={cn("block truncate text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+                  {t.intent === "EXISTING" ? "Free audit · free migration" : t.blurb}
+                  {from && !active ? ` · ${from}` : ""}
+                </span>
+              </span>
+              {active && <Check size={16} className="ml-auto shrink-0 text-[color:var(--wz-accent)]" />}
+            </button>
+          );
+        })}
+      </div>
+      <button
+        onClick={() => builder.patch({ intent: "ADVICE", step: 1 })}
+        className={cn(
+          "mt-3 flex w-full items-center gap-3 rounded-xl border border-dashed p-3.5 text-left transition-colors",
+          isDark ? "border-white/15 hover:bg-white/5" : "border-slate-300 hover:bg-slate-50"
+        )}
+      >
+        <HelpCircle size={19} className={isDark ? "text-slate-400" : "text-slate-500"} />
+        <span className="text-sm">
+          <span className="font-semibold">Not sure? Advise me — free consultation.</span>{" "}
+          <span className={isDark ? "text-slate-400" : "text-slate-500"}>Skip straight to details; we&apos;ll recommend the right stack.</span>
+        </span>
+      </button>
+    </div>
+  );
+}
 
-    if (s.intent === "ADDONS") {
-      return <StepAddonsOnly isDark={isDark} flash={flash} loading={loading} offerings={offerings} />;
-    }
-
-    // BUILD — choose the package; add-ons selectable right here.
-    const list = offerings.filter((o) => o.family === s.buildFamily && o.code !== "website-existing");
+function StepPackage({ isDark, flash, loading, offerings }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[] }) {
+  const s = useBuilder();
+  if (s.intent === "EXISTING") {
+    // Existing site — takeover is free: audit + free migration, then pick care in Setup.
     return (
       <div>
-        <div
-          id="wz-package"
-          className={cn(
-            "rounded-2xl",
-            flash === "package" && "animate-pulse ring-2 ring-rose-400"
-          )}
-        >
-          <StepHeading
-            isDark={isDark}
-            title="Choose your package"
-            sub="Prices are final — no hidden costs. Add-ons are optional and selectable below."
-          />
-          {loading && !list.length ? (
-            <PackageSkeleton isDark={isDark} />
-          ) : (
-            <div className={cn("grid gap-2.5", list.length > 3 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
-              {list.map((o) => {
-                const active = s.offeringCode === o.code;
-                return (
-                  <button
-                    key={o.code}
-                    onClick={() => builder.patch({ offeringCode: o.code })}
-                    aria-pressed={active}
-                    className={cn(
-                      "relative rounded-xl border p-4 text-left transition-all",
-                      active
-                        ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06] ring-1 ring-[color:var(--wz-accent)]"
-                        : isDark ? "border-white/10 hover:border-white/25" : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
-                    )}
-                  >
-                    {o.popular && (
-                      <span className="absolute -top-2 right-3 rounded-full bg-[color:var(--wz-accent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[color:var(--wz-accent-fg)]">
-                        Most popular
-                      </span>
-                    )}
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-sm font-semibold">{o.name}</p>
-                      <p className="text-sm font-bold">{priceLabel(o.priceKes, o.billingPeriod)}</p>
-                    </div>
-                    <p className={cn("mt-1 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>{o.tagline}</p>
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {o.features.slice(0, 4).map((f) => (
-                        <span
-                          key={f}
-                          className={cn(
-                            "rounded-full px-2 py-0.5 text-[10.5px]",
-                            isDark ? "bg-white/8 text-slate-300" : "bg-slate-100 text-slate-600"
-                          )}
-                        >
-                          {f}
-                        </span>
-                      ))}
-                      {o.features.length > 4 && (
-                        <span className={cn("px-1 text-[10.5px]", isDark ? "text-slate-500" : "text-slate-400")}>
-                          +{o.features.length - 4} more
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+        <StepHeading
+          isDark={isDark}
+          title="Your site, taken over"
+          sub="Free audit, free migration, zero downtime — you keep your content and your domain."
+        />
+        <div className={cn("rounded-xl border p-4", isDark ? "border-white/10 bg-white/[0.03]" : "border-slate-200 bg-slate-50")}>
+          <div className="flex items-start gap-3">
+            <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-500")}>
+              <ArrowRightLeft size={19} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Existing Site Takeover — free</p>
+              <p className={cn("mt-0.5 text-xs leading-relaxed", isDark ? "text-slate-400" : "text-slate-500")}>
+                {POLICIES.migration.body} Next you&apos;ll pick your domain, hosting and care plan.
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {["Compatibility & DNS audit", "Zero-downtime migration", "SSL readiness check", "24–48h typical switch"].map((f) => (
+                  <li key={f} className={cn("rounded-full px-2 py-0.5 text-[10.5px]", isDark ? "bg-white/8 text-slate-300" : "bg-white text-slate-600")}>
+                    {f}
+                  </li>
+                ))}
+              </ul>
             </div>
-          )}
+          </div>
         </div>
         <AddonPicker isDark={isDark} loading={loading} offerings={offerings} />
       </div>
     );
   }
 
-  function StepAddonsOnly({ isDark, flash, loading, offerings }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[] }) {
-    return (
-      <div id="wz-addons" className={cn("rounded-2xl", flash === "addons" && "animate-pulse ring-2 ring-rose-400")}>
-        <StepHeading
-          isDark={isDark}
-          title="Pick your add-ons"
-          sub="Your site stays where it is — we deliver these on your current setup. Need hosting or a care plan too? Mention it in the notes."
-        />
-        <AddonPicker isDark={isDark} loading={loading} offerings={offerings} embedded />
-      </div>
-    );
+  if (s.intent === "ADDONS") {
+    return <StepAddonsOnly isDark={isDark} flash={flash} loading={loading} offerings={offerings} />;
   }
 
-  function AddonPicker({ isDark, loading, offerings, embedded }: { isDark: boolean; loading: boolean; offerings: CatalogOffering[]; embedded?: boolean }) {
-    const groups = ADDON_GROUPS.map((g) => ({
-      ...g,
-      items: g.codes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[],
-    })).filter((g) => g.items.length);
-
-    function toggle(code: string) {
-      const has = builder.addonCodes.includes(code);
-      builder.patch({
-        addonCodes: has ? builder.addonCodes.filter((c) => c !== code) : [...builder.addonCodes, code],
-      });
-    }
-
-    if (loading && !groups.some((g) => g.items.length)) {
-      return <PackageSkeleton isDark={isDark} />;
-    }
-
-    return (
-      <div className={embedded ? "" : "mt-6"}>
-        {!embedded && (
-          <p className={cn("mb-2 text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
-            Power it up — optional add-ons
-          </p>
+  // BUILD — choose the package; add-ons selectable right here.
+  const list = offerings.filter((o) => o.family === s.buildFamily && o.code !== "website-existing");
+  return (
+    <div>
+      <div
+        id="wz-package"
+        className={cn(
+          "rounded-2xl",
+          flash === "package" && "animate-pulse ring-2 ring-rose-400"
         )}
-        <div className="space-y-5">
-          {groups.map((g) => (
-            <section key={g.id}>
-              <p className={cn("mb-2 text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
-                {g.label}
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {g.items.map((a) => {
-                  const on = builder.addonCodes.includes(a.code);
-                  return (
-                    <button
-                      key={a.code}
-                      onClick={() => toggle(a.code)}
-                      aria-pressed={on}
-                      className={cn(
-                        "flex items-center gap-3 rounded-xl border p-3 text-left transition-all",
-                        on
-                          ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06]"
-                          : isDark ? "border-white/10 hover:border-white/25" : "border-slate-200 hover:border-slate-300"
-                      )}
-                    >
+      >
+        <StepHeading
+          isDark={isDark}
+          title="Choose your package"
+          sub="Prices are final — no hidden costs. Add-ons are optional and selectable below."
+        />
+        {loading && !list.length ? (
+          <PackageSkeleton isDark={isDark} />
+        ) : (
+          <div className={cn("grid gap-2.5", list.length > 3 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
+            {list.map((o) => {
+              const active = s.offeringCode === o.code;
+              return (
+                <button
+                  key={o.code}
+                  onClick={() => s.patch({ offeringCode: o.code })}
+                  aria-pressed={active}
+                  className={cn(
+                    "relative rounded-xl border p-4 text-left transition-all",
+                    active
+                      ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06] ring-1 ring-[color:var(--wz-accent)]"
+                      : isDark ? "border-white/10 hover:border-white/25" : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
+                  )}
+                >
+                  {o.popular && (
+                    <span className="absolute -top-2 right-3 rounded-full bg-[color:var(--wz-accent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[color:var(--wz-accent-fg)]">
+                      Most popular
+                    </span>
+                  )}
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-sm font-semibold">{o.name}</p>
+                    <p className="text-sm font-bold">{priceLabel(o.priceKes, o.billingPeriod)}</p>
+                  </div>
+                  <p className={cn("mt-1 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>{o.tagline}</p>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {o.features.slice(0, 4).map((f) => (
                       <span
+                        key={f}
                         className={cn(
-                          "grid size-5 shrink-0 place-items-center rounded-md border transition-colors",
-                          on ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]" : isDark ? "border-slate-600" : "border-slate-300"
+                          "rounded-full px-2 py-0.5 text-[10.5px]",
+                          isDark ? "bg-white/8 text-slate-300" : "bg-slate-100 text-slate-600"
                         )}
                       >
-                        {on ? <Check size={13} strokeWidth={3} /> : null}
+                        {f}
                       </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold">{a.name}</span>
-                        <span className={cn("block truncate text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
-                          {a.tagline}
-                        </span>
+                    ))}
+                    {o.features.length > 4 && (
+                      <span className={cn("px-1 text-[10.5px]", isDark ? "text-slate-500" : "text-slate-400")}>
+                        +{o.features.length - 4} more
                       </span>
-                      <span className="shrink-0 text-xs font-bold">{priceLabel(a.priceKes, a.billingPeriod, { compact: true })}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  function RequiredChip() {
-    return (
-      <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-500">
-        Required
-      </span>
-    );
-  }
-
-  function StepSetup({ isDark, flash, loading, offerings, plans }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
-    const s = builder;
-    const domains = offerings.filter((o) => o.family === "DOMAIN" && o.code !== "domain-connect");
-    const hosting = plans.filter((p) => p.family === "HOSTING");
-    const care = plans.filter((p) => p.family === "CARE");
-
-    const blockCls = (id: string) =>
-      cn("rounded-2xl", flash === id && "animate-pulse ring-2 ring-rose-400");
-
-    return (
-      <div>
-        <StepHeading
-          isDark={isDark}
-          title="The complete stack"
-          sub={POLICIES.stack.body}
-        />
-
-        {/* billing toggle — shared by hosting + care */}
-        <div className={cn("mb-5 inline-flex rounded-xl p-1", isDark ? "bg-white/5" : "bg-slate-100")}>
-          {(["MONTHLY", "ANNUAL"] as const).map((b) => (
-            <button
-              key={b}
-              onClick={() => builder.patch({ billing: b })}
-              aria-pressed={s.billing === b}
-              className={cn(
-                "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                s.billing === b
-                  ? "bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]"
-                  : isDark ? "text-slate-400" : "text-slate-500"
-              )}
-            >
-              {b === "MONTHLY" ? "Monthly" : "Annual · 2 months free"}
-            </button>
-          ))}
-        </div>
-
-        {/* ── 1. Domain (required — register new or connect yours) ── */}
-        <section id="wz-domain" className={blockCls("domain")}>
-          <header className="mb-2 flex items-center gap-2">
-            <h4 className="text-sm font-bold tracking-tight">1. Domain</h4>
-            <RequiredChip />
-          </header>
-          <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-            Register a new one, or connect the domain you already own — free either way to point at Bazion.
-          </p>
-          {loading && !domains.length ? (
-            <PackageSkeleton isDark={isDark} />
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {domains.map((d) => (
-                <OptionCard
-                  key={d.code}
-                  isDark={isDark}
-                  active={s.domainMode === "NEW" && s.domainCode === d.code}
-                  title={d.name}
-                  sub={d.tagline}
-                  price={`${formatKes(d.priceKes ?? 0)}/yr`}
-                  badge={d.popular ? "Best for Kenya" : undefined}
-                  onClick={() => builder.patch({ domainMode: "NEW", domainCode: d.code })}
-                />
-              ))}
-              <OptionCard
-                isDark={isDark}
-                active={s.domainMode === "EXISTING"}
-                title="I already own a domain"
-                sub="Keep your address — we point DNS & SSL"
-                price="Free"
-                onClick={() => builder.patch({ domainMode: "EXISTING", domainCode: null })}
-              />
-            </div>
-          )}
-        </section>
-
-        {/* ── 2. Hosting (required — managed by Bazion) ── */}
-        <section id="wz-hosting" className={cn("mt-5", blockCls("hosting"))}>
-          <header className="mb-2 flex items-center gap-2">
-            <h4 className="text-sm font-bold tracking-tight">2. Managed hosting</h4>
-            <RequiredChip />
-          </header>
-          <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-            Sites we build and care for run on our managed cloud — that&apos;s how we guarantee uptime, speed and support.
-          </p>
-          {s.intent === "EXISTING" && (
-            <p className="mb-2.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-600 dark:text-emerald-400">
-              <ArrowRightLeft size={13} /> {POLICIES.migration.short} — {POLICIES.migration.label}. No data lost.
-            </p>
-          )}
-          {loading && !hosting.length ? (
-            <PackageSkeleton isDark={isDark} />
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {hosting.map((p) => (
-                <OptionCard
-                  key={p.name}
-                  isDark={isDark}
-                  active={s.hostingPlan === p.name}
-                  title={p.name}
-                  sub={`${p.uptimeSla} uptime · P1 in ${p.p1ResponseMinutes}m · ${p.maxBackupRetention}d backups`}
-                  price={s.billing === "ANNUAL" ? `${formatKes(p.priceAnnualKes)}/yr` : `${formatKes(p.priceMonthlyKes)}/mo`}
-                  badge={p.tier === "GROWTH" ? "Most popular" : undefined}
-                  onClick={() => builder.patch({ hostingPlan: p.name })}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* ── 3. Care plan (required — updates, backups, security) ── */}
-        <section id="wz-care" className={cn("mt-5", blockCls("care"))}>
-          <header className="mb-2 flex items-center gap-2">
-            <h4 className="text-sm font-bold tracking-tight">3. Care plan</h4>
-            <RequiredChip />
-          </header>
-          <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-            Proactive updates, security patching, backups and priority support — so nothing breaks silently.
-          </p>
-          {loading && !care.length ? (
-            <PackageSkeleton isDark={isDark} />
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {care.map((p) => (
-                <OptionCard
-                  key={p.name}
-                  isDark={isDark}
-                  active={s.carePlan === p.name}
-                  title={p.name.replace("Care ", "")}
-                  sub={`${p.uptimeSla} uptime · ${p.hasSecurityMgmt ? "security mgmt" : "core updates"} · ${p.hasDedicatedAM ? "dedicated manager" : "priority support"}`}
-                  price={s.billing === "ANNUAL" ? `${formatKes(p.priceAnnualKes)}/yr` : `${formatKes(p.priceMonthlyKes)}/mo`}
-                  badge={p.tier === "GROWTH" ? "Most popular" : undefined}
-                  onClick={() => builder.patch({ carePlan: p.name })}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
-        <p className={cn("mt-4 text-[11px] leading-relaxed", isDark ? "text-slate-500" : "text-slate-400")}>
-          Switch or cancel plans anytime. Annual billing saves 2 months. M-Pesa accepted.
-        </p>
-      </div>
-    );
-  }
-
-  function StepDetails({ isDark, flash }: { isDark: boolean; flash: string | null }) {
-    const c = builder.contact;
-    const errs = errorsFor(c);
-    const isAdvice = builder.intent === "ADVICE";
-
-    return (
-      <div id="wz-details" className={cn("rounded-2xl", flash === "details" && "animate-pulse ring-2 ring-rose-400")}>
-        <StepHeading
-          isDark={isDark}
-          title={isAdvice ? "Tell us about your project" : "Your details"}
-          sub="We reply within 24 hours with a confirmation and next steps."
-        />
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field isDark={isDark} label="Full name" required error={errs.name} className="sm:col-span-2">
-            <Input
-              id="wz-field-name"
-              value={c.name}
-              onChange={(e) => builder.patch({ contact: { ...c, name: e.target.value } })}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
-              placeholder="e.g. Wanjiku Mwangi"
-              autoComplete="name"
-              className={inputCls(isDark)}
-            />
-          </Field>
-          <Field isDark={isDark} label="Phone (M-Pesa ready)" required error={errs.phone}>
-            <Input
-              id="wz-field-phone"
-              value={c.phone}
-              onChange={(e) => builder.patch({ contact: { ...c, phone: e.target.value } })}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
-              placeholder="+254 7XX XXX XXX"
-              inputMode="tel"
-              autoComplete="tel"
-              className={inputCls(isDark)}
-            />
-          </Field>
-          <Field isDark={isDark} label="Email" required error={errs.email}>
-            <Input
-              id="wz-field-email"
-              value={c.email}
-              onChange={(e) => builder.patch({ contact: { ...c, email: e.target.value } })}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
-              placeholder="you@business.co.ke"
-              type="email"
-              autoComplete="email"
-              className={inputCls(isDark)}
-            />
-          </Field>
-          <Field isDark={isDark} label="Business / organization" className="sm:col-span-2">
-            <Input
-              value={c.company}
-              onChange={(e) => builder.patch({ contact: { ...c, company: e.target.value } })}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goNext(); } }}
-              placeholder="e.g. Amani Interiors"
-              autoComplete="organization"
-              className={inputCls(isDark)}
-            />
-          </Field>
-          <Field isDark={isDark} label="Anything else? (optional)" className="sm:col-span-2">
-            <Textarea
-              value={c.message}
-              onChange={(e) => builder.patch({ contact: { ...c, message: e.target.value } })}
-              placeholder={
-                builder.intent === "EXISTING" || isAdvice
-                  ? "Your current site, deadlines, examples you like…"
-                  : "Deadlines, examples you like, must-have features…"
-              }
-              rows={3}
-              className={inputCls(isDark)}
-            />
-          </Field>
-        </div>
-
-        <div className={cn("mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
-          <span className="inline-flex items-center gap-1"><Smartphone size={13} className="text-emerald-500" /> M-Pesa accepted</span>
-          <span className="inline-flex items-center gap-1"><Clock size={13} /> Reply within 24h</span>
-          <span className="inline-flex items-center gap-1"><TrustShield size={13} /> Your data stays private</span>
-        </div>
-      </div>
-    );
-  }
-
-  function StepReview({ isDark, totals, offerings, plans }: { isDark: boolean; totals: Totals; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
-    const s = builder;
-    const pkg = buildPackage(s, offerings);
-    const domain = s.domainMode === "NEW" ? offerings.find((o) => o.code === s.domainCode) : null;
-    const hosting = s.hostingPlan ? plans.find((p) => p.name === s.hostingPlan && p.family === "HOSTING") : null;
-    const care = s.carePlan ? plans.find((p) => p.name === s.carePlan && p.family === "CARE") : null;
-    const addons = s.addonCodes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[];
-    const quoteItems: string[] = [];
-    if (pkg?.billingPeriod === "quote") quoteItems.push(pkg.name);
-    for (const a of addons) if (a.billingPeriod === "quote") quoteItems.push(a.name);
-
-    return (
-      <div>
-        <StepHeading isDark={isDark} title="Review your request" sub="The complete stack, itemized — check everything, then we take it from here." />
-        <div className={cn("overflow-hidden rounded-xl border", isDark ? "border-white/10" : "border-slate-200")}>
-          <Row isDark={isDark} label="Website">
-            {s.intent === "BUILD" && pkg
-              ? `New build — ${pkg.name}`
-              : s.intent === "EXISTING"
-                ? "Existing site takeover (free audit & migration)"
-                : s.intent === "ADDONS"
-                  ? "Add-ons only — site stays as is"
-                  : "Free consultation"}
-          </Row>
-          {s.intent === "BUILD" && pkg && (
-            <Row isDark={isDark} label="Package" strong>
-              {pkg.name} — {priceLabel(pkg.priceKes, pkg.billingPeriod)}
-            </Row>
-          )}
-          {(s.intent === "BUILD" || s.intent === "EXISTING") && (
-            <>
-              <Row isDark={isDark} label="Domain" strong={!!domain}>
-                {s.domainMode === "NEW" && domain
-                  ? `Register ${domain.name} — ${formatKes(domain.priceKes ?? 0)}/yr`
-                  : s.domainMode === "EXISTING"
-                    ? "Connect your existing domain — free"
-                    : "—"}
-              </Row>
-              <Row isDark={isDark} label="Hosting" strong>
-                {hosting
-                  ? `${hosting.name} — ${s.billing === "ANNUAL" ? `${formatKes(hosting.priceAnnualKes)}/yr` : `${formatKes(hosting.priceMonthlyKes)}/mo`}`
-                  : "—"}
-              </Row>
-              <Row isDark={isDark} label="Care plan" strong>
-                {care
-                  ? `${care.name} — ${s.billing === "ANNUAL" ? `${formatKes(care.priceAnnualKes)}/yr` : `${formatKes(care.priceMonthlyKes)}/mo`}`
-                  : "—"}
-              </Row>
-            </>
-          )}
-          {addons.length > 0 ? (
-            <Row isDark={isDark} label={`Add-ons (${addons.length})`}>
-              <ul className="space-y-1">
-                {addons.map((a) => (
-                  <li key={a.code} className="flex items-baseline justify-between gap-4">
-                    <span>{a.name}</span>
-                    <span className="shrink-0 font-semibold">{priceLabel(a.priceKes, a.billingPeriod)}</span>
-                  </li>
-                ))}
-              </ul>
-            </Row>
-          ) : (
-            <Row isDark={isDark} label="Add-ons">None selected</Row>
-          )}
-          <Row isDark={isDark} label="Estimate" strong last>
-            <div className="space-y-0.5 text-right">
-              {totals.oneTime > 0 && <p>{formatKes(totals.oneTime)} one-time</p>}
-              {totals.monthly > 0 && <p>{formatKes(totals.monthly)}/month</p>}
-              {totals.yearly > 0 && <p>{formatKes(totals.yearly)}/year</p>}
-              {totals.hasQuote && <p className="text-[11px] italic">Plus custom-quoted items confirmed after scoping</p>}
-              {totals.oneTime + totals.monthly + totals.yearly === 0 && !totals.hasQuote && <p>Free</p>}
-            </div>
-          </Row>
-        </div>
-        {quoteItems.length > 0 && (
-          <p className={cn("mt-3 text-[11px] leading-relaxed", isDark ? "text-slate-400" : "text-slate-500")}>
-            Custom-quote item{quoteItems.length > 1 ? "s" : ""}: {quoteItems.join(", ")}. We&apos;ll scope and confirm a fixed price within 24h.
-          </p>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         )}
-        <div className={cn("mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
-          <span className="inline-flex items-center gap-1"><BadgeCheck size={13} className="text-[color:var(--wz-accent)]" /> No obligation</span>
-          <span className="inline-flex items-center gap-1"><Smartphone size={13} className="text-emerald-500" /> M-Pesa accepted</span>
-          <span className="inline-flex items-center gap-1"><Clock size={13} /> Reply within 24h</span>
-        </div>
       </div>
-    );
+      <AddonPicker isDark={isDark} loading={loading} offerings={offerings} />
+    </div>
+  );
+}
+
+function StepAddonsOnly({ isDark, flash, loading, offerings }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[] }) {
+  return (
+    <div id="wz-addons" className={cn("rounded-2xl", flash === "addons" && "animate-pulse ring-2 ring-rose-400")}>
+      <StepHeading
+        isDark={isDark}
+        title="Pick your add-ons"
+        sub="Your site stays where it is — we deliver these on your current setup. Need hosting or a care plan too? Mention it in the notes."
+      />
+      <AddonPicker isDark={isDark} loading={loading} offerings={offerings} embedded />
+    </div>
+  );
+}
+
+function AddonPicker({ isDark, loading, offerings, embedded }: { isDark: boolean; loading: boolean; offerings: CatalogOffering[]; embedded?: boolean }) {
+  const builder = useBuilder();
+  const groups = ADDON_GROUPS.map((g) => ({
+    ...g,
+    items: g.codes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[],
+  })).filter((g) => g.items.length);
+
+  function toggle(code: string) {
+    const has = builder.addonCodes.includes(code);
+    builder.patch({
+      addonCodes: has ? builder.addonCodes.filter((c) => c !== code) : [...builder.addonCodes, code],
+    });
   }
 
-  function SuccessView({ reference, isDark, onDone }: { reference: string; isDark: boolean; onDone: () => void }) {
-    return (
-      <div className="flex flex-col items-center py-8 text-center">
-        <motion.span
-          initial={{ scale: 0.6, rotate: -8 }}
-          animate={{ scale: 1, rotate: 0 }}
-          transition={{ type: "spring", stiffness: 260, damping: 16 }}
-          className="grid size-14 place-items-center rounded-full bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]"
-        >
-          <PartyPopper size={24} />
-        </motion.span>
-        <h3 className="mt-4 text-lg font-bold tracking-tight">Request received!</h3>
-        <p className={cn("mt-1 max-w-sm text-sm", isDark ? "text-slate-400" : "text-slate-500")}>
-          Your reference is <span className="font-mono font-semibold text-[color:var(--wz-accent)]">{reference}</span>. A
-          human (not a bot) will confirm your scope and send an M-Pesa-ready invoice within 24 hours.
+  if (loading && !groups.some((g) => g.items.length)) {
+    return <PackageSkeleton isDark={isDark} />;
+  }
+
+  return (
+    <div className={embedded ? "" : "mt-6"}>
+      {!embedded && (
+        <p className={cn("mb-2 text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
+          Power it up — optional add-ons
         </p>
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-          <a
-            href={WHATSAPP_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <MessageCircle size={15} /> Continue on WhatsApp
-          </a>
+      )}
+      <div className="space-y-5">
+        {groups.map((g) => (
+          <section key={g.id}>
+            <p className={cn("mb-2 text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
+              {g.label}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {g.items.map((a) => {
+                const on = builder.addonCodes.includes(a.code);
+                return (
+                  <button
+                    key={a.code}
+                    onClick={() => toggle(a.code)}
+                    aria-pressed={on}
+                    className={cn(
+                      "flex items-center gap-3 rounded-xl border p-3 text-left transition-all",
+                      on
+                        ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)]/[0.06]"
+                        : isDark ? "border-white/10 hover:border-white/25" : "border-slate-200 hover:border-slate-300"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid size-5 shrink-0 place-items-center rounded-md border transition-colors",
+                        on ? "border-[color:var(--wz-accent)] bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]" : isDark ? "border-slate-600" : "border-slate-300"
+                      )}
+                    >
+                      {on ? <Check size={13} strokeWidth={3} /> : null}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold">{a.name}</span>
+                      <span className={cn("block truncate text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
+                        {a.tagline}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs font-bold">{priceLabel(a.priceKes, a.billingPeriod, { compact: true })}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RequiredChip() {
+  return (
+    <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-500">
+      Required
+    </span>
+  );
+}
+
+function StepSetup({ isDark, flash, loading, offerings, plans }: { isDark: boolean; flash: string | null; loading: boolean; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+  const s = useBuilder();
+  const domains = offerings.filter((o) => o.family === "DOMAIN" && o.code !== "domain-connect");
+  const hosting = plans.filter((p) => p.family === "HOSTING");
+  const care = plans.filter((p) => p.family === "CARE");
+
+  const blockCls = (id: string) =>
+    cn("rounded-2xl", flash === id && "animate-pulse ring-2 ring-rose-400");
+
+  return (
+    <div>
+      <StepHeading
+        isDark={isDark}
+        title="The complete stack"
+        sub={POLICIES.stack.body}
+      />
+
+      {/* billing toggle — shared by hosting + care */}
+      <div className={cn("mb-5 inline-flex rounded-xl p-1", isDark ? "bg-white/5" : "bg-slate-100")}>
+        {(["MONTHLY", "ANNUAL"] as const).map((b) => (
           <button
-            onClick={() => {
-              onDone();
-              window.location.hash = "#/register";
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--wz-accent)] px-4 py-2 text-sm font-semibold text-[color:var(--wz-accent-fg)] shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <TrustShield size={15} /> Create account to track it
-          </button>
-          <button
-            onClick={onDone}
+            key={b}
+            onClick={() => s.patch({ billing: b })}
+            aria-pressed={s.billing === b}
             className={cn(
-              "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
-              isDark ? "text-slate-300 hover:bg-white/10" : "text-slate-600 hover:bg-slate-100"
+              "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors",
+              s.billing === b
+                ? "bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]"
+                : isDark ? "text-slate-400" : "text-slate-500"
             )}
           >
-            Done
+            {b === "MONTHLY" ? "Monthly" : "Annual · 2 months free"}
           </button>
-        </div>
+        ))}
       </div>
-    );
-  }
 
-  function SummaryRail({ isDark, totals, offerings, plans }: { isDark: boolean; totals: Totals; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
-    const s = builder;
-    const pkg = buildPackage(s, offerings);
-    const domain = s.domainMode === "NEW" ? offerings.find((o) => o.code === s.domainCode) : null;
-    const hosting = s.hostingPlan ? plans.find((p) => p.name === s.hostingPlan && p.family === "HOSTING") : null;
-    const care = s.carePlan ? plans.find((p) => p.name === s.carePlan && p.family === "CARE") : null;
-    const addons = s.addonCodes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[];
-
-    return (
-      <div className="flex h-full flex-col gap-4 p-5">
-        <p className={cn("text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
-          Your build so far
+      {/* ── 1. Domain (required — register new or connect yours) ── */}
+      <section id="wz-domain" className={blockCls("domain")}>
+        <header className="mb-2 flex items-center gap-2">
+          <h4 className="text-sm font-bold tracking-tight">1. Domain</h4>
+          <RequiredChip />
+        </header>
+        <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+          Register a new one, or connect the domain you already own — free either way to point at Bazion.
         </p>
-        <div className="space-y-2.5 text-[13px]">
-          <RailItem
-            isDark={isDark}
-            label="Website"
-            value={
-              s.intent === "BUILD" ? "New build"
-                : s.intent === "EXISTING" ? "Existing site"
-                  : s.intent === "ADDONS" ? "Add-ons only"
-                    : "Free consultation"
-            }
-            price={s.intent === "ADVICE" ? "Free" : undefined}
+        {loading && !domains.length ? (
+          <PackageSkeleton isDark={isDark} />
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {domains.map((d) => (
+              <OptionCard
+                key={d.code}
+                isDark={isDark}
+                active={s.domainMode === "NEW" && s.domainCode === d.code}
+                title={d.name}
+                sub={d.tagline}
+                price={`${formatKes(d.priceKes ?? 0)}/yr`}
+                badge={d.popular ? "Best for Kenya" : undefined}
+                onClick={() => s.patch({ domainMode: "NEW", domainCode: d.code })}
+              />
+            ))}
+            <OptionCard
+              isDark={isDark}
+              active={s.domainMode === "EXISTING"}
+              title="I already own a domain"
+              sub="Keep your address — we point DNS & SSL"
+              price="Free"
+              onClick={() => s.patch({ domainMode: "EXISTING", domainCode: null })}
+            />
+          </div>
+        )}
+      </section>
+
+      {/* ── 2. Hosting (required — managed by Bazion) ── */}
+      <section id="wz-hosting" className={cn("mt-5", blockCls("hosting"))}>
+        <header className="mb-2 flex items-center gap-2">
+          <h4 className="text-sm font-bold tracking-tight">2. Managed hosting</h4>
+          <RequiredChip />
+        </header>
+        <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+          Sites we build and care for run on our managed cloud — that&apos;s how we guarantee uptime, speed and support.
+        </p>
+        {s.intent === "EXISTING" && (
+          <p className="mb-2.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-600 dark:text-emerald-400">
+            <ArrowRightLeft size={13} /> {POLICIES.migration.short} — {POLICIES.migration.label}. No data lost.
+          </p>
+        )}
+        {loading && !hosting.length ? (
+          <PackageSkeleton isDark={isDark} />
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {hosting.map((p) => (
+              <OptionCard
+                key={p.name}
+                isDark={isDark}
+                active={s.hostingPlan === p.name}
+                title={p.name}
+                sub={`${p.uptimeSla} uptime · P1 in ${p.p1ResponseMinutes}m · ${p.maxBackupRetention}d backups`}
+                price={s.billing === "ANNUAL" ? `${formatKes(p.priceAnnualKes)}/yr` : `${formatKes(p.priceMonthlyKes)}/mo`}
+                badge={p.tier === "GROWTH" ? "Most popular" : undefined}
+                onClick={() => s.patch({ hostingPlan: p.name })}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ── 3. Care plan (required — updates, backups, security) ── */}
+      <section id="wz-care" className={cn("mt-5", blockCls("care"))}>
+        <header className="mb-2 flex items-center gap-2">
+          <h4 className="text-sm font-bold tracking-tight">3. Care plan</h4>
+          <RequiredChip />
+        </header>
+        <p className={cn("mb-2.5 text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+          Proactive updates, security patching, backups and priority support — so nothing breaks silently.
+        </p>
+        {loading && !care.length ? (
+          <PackageSkeleton isDark={isDark} />
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {care.map((p) => (
+              <OptionCard
+                key={p.name}
+                isDark={isDark}
+                active={s.carePlan === p.name}
+                title={p.name.replace("Care ", "")}
+                sub={`${p.uptimeSla} uptime · ${p.hasSecurityMgmt ? "security mgmt" : "core updates"} · ${p.hasDedicatedAM ? "dedicated manager" : "priority support"}`}
+                price={s.billing === "ANNUAL" ? `${formatKes(p.priceAnnualKes)}/yr` : `${formatKes(p.priceMonthlyKes)}/mo`}
+                badge={p.tier === "GROWTH" ? "Most popular" : undefined}
+                onClick={() => s.patch({ carePlan: p.name })}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <p className={cn("mt-4 text-[11px] leading-relaxed", isDark ? "text-slate-500" : "text-slate-400")}>
+        Switch or cancel plans anytime. Annual billing saves 2 months. M-Pesa accepted.
+      </p>
+    </div>
+  );
+}
+
+function StepDetails({ isDark, flash, onEnter }: { isDark: boolean; flash: string | null; onEnter: () => void }) {
+  const builder = useBuilder();
+  const c = builder.contact;
+  const errs = errorsFor(c);
+  const isAdvice = builder.intent === "ADVICE";
+
+  return (
+    <div id="wz-details" className={cn("rounded-2xl", flash === "details" && "animate-pulse ring-2 ring-rose-400")}>
+      <StepHeading
+        isDark={isDark}
+        title={isAdvice ? "Tell us about your project" : "Your details"}
+        sub="We reply within 24 hours with a confirmation and next steps."
+      />
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <Field isDark={isDark} label="Full name" required error={errs.name} className="sm:col-span-2">
+          <Input
+            id="wz-field-name"
+            value={c.name}
+            onChange={(e) => builder.patch({ contact: { ...c, name: e.target.value } })}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }}
+            placeholder="e.g. Wanjiku Mwangi"
+            autoComplete="name"
+            className={inputCls(isDark)}
           />
-          {pkg && <RailItem isDark={isDark} label="Package" value={pkg.name} price={priceLabel(pkg.priceKes, pkg.billingPeriod, { compact: true })} />}
-          {(s.intent === "BUILD" || s.intent === "EXISTING") && (
-            <>
-              <RailItem
-                isDark={isDark}
-                label="Domain"
-                value={s.domainMode === "NEW" ? (domain?.name ?? "Register new") : s.domainMode === "EXISTING" ? "Yours — free" : "—"}
-                price={s.domainMode === "NEW" && domain ? `${formatKes(domain.priceKes ?? 0)}/yr` : undefined}
-              />
-              <RailItem
-                isDark={isDark}
-                label="Hosting"
-                value={hosting?.name ?? "—"}
-                price={hosting ? (s.billing === "ANNUAL" ? `${formatKes(hosting.priceAnnualKes)}/yr` : `${formatKes(hosting.priceMonthlyKes)}/mo`) : undefined}
-              />
-              <RailItem
-                isDark={isDark}
-                label="Care"
-                value={care?.name.replace("Care ", "") ?? "—"}
-                price={care ? (s.billing === "ANNUAL" ? `${formatKes(care.priceAnnualKes)}/yr` : `${formatKes(care.priceMonthlyKes)}/mo`) : undefined}
-              />
-            </>
-          )}
-          {addons.map((a) => (
-            <RailItem key={a.code} isDark={isDark} label="Add-on" value={a.name} price={priceLabel(a.priceKes, a.billingPeriod, { compact: true })} />
-          ))}
-        </div>
-        <div className="mt-auto space-y-1.5 rounded-xl border border-[color:var(--wz-accent)]/25 bg-[color:var(--wz-accent)]/[0.05] p-3.5 text-[13px]">
-          <SummaryTotals totals={totals} />
-        </div>
-        <p className={cn("text-[10.5px] leading-relaxed", isDark ? "text-slate-500" : "text-slate-400")}>
-          {POLICIES.stack.title}: website · domain · hosting · care — {POLICIES.migration.short.toLowerCase()} when you move.
-        </p>
+        </Field>
+        <Field isDark={isDark} label="Phone (M-Pesa ready)" required error={errs.phone}>
+          <Input
+            id="wz-field-phone"
+            value={c.phone}
+            onChange={(e) => builder.patch({ contact: { ...c, phone: e.target.value } })}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }}
+            placeholder="+254 7XX XXX XXX"
+            inputMode="tel"
+            autoComplete="tel"
+            className={inputCls(isDark)}
+          />
+        </Field>
+        <Field isDark={isDark} label="Email" required error={errs.email}>
+          <Input
+            id="wz-field-email"
+            value={c.email}
+            onChange={(e) => builder.patch({ contact: { ...c, email: e.target.value } })}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }}
+            placeholder="you@business.co.ke"
+            type="email"
+            autoComplete="email"
+            className={inputCls(isDark)}
+          />
+        </Field>
+        <Field isDark={isDark} label="Business / organization" className="sm:col-span-2">
+          <Input
+            value={c.company}
+            onChange={(e) => builder.patch({ contact: { ...c, company: e.target.value } })}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }}
+            placeholder="e.g. Amani Interiors"
+            autoComplete="organization"
+            className={inputCls(isDark)}
+          />
+        </Field>
+        <Field isDark={isDark} label="Anything else? (optional)" className="sm:col-span-2">
+          <Textarea
+            value={c.message}
+            onChange={(e) => builder.patch({ contact: { ...c, message: e.target.value } })}
+            placeholder={
+              builder.intent === "EXISTING" || isAdvice
+                ? "Your current site, deadlines, examples you like…"
+                : "Deadlines, examples you like, must-have features…"
+            }
+            rows={3}
+            className={inputCls(isDark)}
+          />
+        </Field>
       </div>
-    );
-  }
+
+      <div className={cn("mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
+        <span className="inline-flex items-center gap-1"><Smartphone size={13} className="text-emerald-500" /> M-Pesa accepted</span>
+        <span className="inline-flex items-center gap-1"><Clock size={13} /> Reply within 24h</span>
+        <span className="inline-flex items-center gap-1"><TrustShield size={13} /> Your data stays private</span>
+      </div>
+    </div>
+  );
+}
+
+function StepReview({ isDark, totals, offerings, plans }: { isDark: boolean; totals: Totals; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+  const s = useBuilder();
+  const pkg = buildPackage(s, offerings);
+  const domain = s.domainMode === "NEW" ? offerings.find((o) => o.code === s.domainCode) : null;
+  const hosting = s.hostingPlan ? plans.find((p) => p.name === s.hostingPlan && p.family === "HOSTING") : null;
+  const care = s.carePlan ? plans.find((p) => p.name === s.carePlan && p.family === "CARE") : null;
+  const addons = s.addonCodes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[];
+  const quoteItems: string[] = [];
+  if (pkg?.billingPeriod === "quote") quoteItems.push(pkg.name);
+  for (const a of addons) if (a.billingPeriod === "quote") quoteItems.push(a.name);
+
+  return (
+    <div>
+      <StepHeading isDark={isDark} title="Review your request" sub="The complete stack, itemized — check everything, then we take it from here." />
+      <div className={cn("overflow-hidden rounded-xl border", isDark ? "border-white/10" : "border-slate-200")}>
+        <Row isDark={isDark} label="Website">
+          {s.intent === "BUILD" && pkg
+            ? `New build — ${pkg.name}`
+            : s.intent === "EXISTING"
+              ? "Existing site takeover (free audit & migration)"
+              : s.intent === "ADDONS"
+                ? "Add-ons only — site stays as is"
+                : "Free consultation"}
+        </Row>
+        {s.intent === "BUILD" && pkg && (
+          <Row isDark={isDark} label="Package" strong>
+            {pkg.name} — {priceLabel(pkg.priceKes, pkg.billingPeriod)}
+          </Row>
+        )}
+        {(s.intent === "BUILD" || s.intent === "EXISTING") && (
+          <>
+            <Row isDark={isDark} label="Domain" strong={!!domain}>
+              {s.domainMode === "NEW" && domain
+                ? `Register ${domain.name} — ${formatKes(domain.priceKes ?? 0)}/yr`
+                : s.domainMode === "EXISTING"
+                  ? "Connect your existing domain — free"
+                  : "—"}
+            </Row>
+            <Row isDark={isDark} label="Hosting" strong>
+              {hosting
+                ? `${hosting.name} — ${s.billing === "ANNUAL" ? `${formatKes(hosting.priceAnnualKes)}/yr` : `${formatKes(hosting.priceMonthlyKes)}/mo`}`
+                : "—"}
+            </Row>
+            <Row isDark={isDark} label="Care plan" strong>
+              {care
+                ? `${care.name} — ${s.billing === "ANNUAL" ? `${formatKes(care.priceAnnualKes)}/yr` : `${formatKes(care.priceMonthlyKes)}/mo`}`
+                : "—"}
+            </Row>
+          </>
+        )}
+        {addons.length > 0 ? (
+          <Row isDark={isDark} label={`Add-ons (${addons.length})`}>
+            <ul className="space-y-1">
+              {addons.map((a) => (
+                <li key={a.code} className="flex items-baseline justify-between gap-4">
+                  <span>{a.name}</span>
+                  <span className="shrink-0 font-semibold">{priceLabel(a.priceKes, a.billingPeriod)}</span>
+                </li>
+              ))}
+            </ul>
+          </Row>
+        ) : (
+          <Row isDark={isDark} label="Add-ons">None selected</Row>
+        )}
+        <Row isDark={isDark} label="Estimate" strong last>
+          <div className="space-y-0.5 text-right">
+            {totals.oneTime > 0 && <p>{formatKes(totals.oneTime)} one-time</p>}
+            {totals.monthly > 0 && <p>{formatKes(totals.monthly)}/month</p>}
+            {totals.yearly > 0 && <p>{formatKes(totals.yearly)}/year</p>}
+            {totals.hasQuote && <p className="text-[11px] italic">Plus custom-quoted items confirmed after scoping</p>}
+            {totals.oneTime + totals.monthly + totals.yearly === 0 && !totals.hasQuote && <p>Free</p>}
+          </div>
+        </Row>
+      </div>
+      {quoteItems.length > 0 && (
+        <p className={cn("mt-3 text-[11px] leading-relaxed", isDark ? "text-slate-400" : "text-slate-500")}>
+          Custom-quote item{quoteItems.length > 1 ? "s" : ""}: {quoteItems.join(", ")}. We&apos;ll scope and confirm a fixed price within 24h.
+        </p>
+      )}
+      <div className={cn("mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]", isDark ? "text-slate-400" : "text-slate-500")}>
+        <span className="inline-flex items-center gap-1"><BadgeCheck size={13} className="text-[color:var(--wz-accent)]" /> No obligation</span>
+        <span className="inline-flex items-center gap-1"><Smartphone size={13} className="text-emerald-500" /> M-Pesa accepted</span>
+        <span className="inline-flex items-center gap-1"><Clock size={13} /> Reply within 24h</span>
+      </div>
+    </div>
+  );
+}
+
+function SuccessView({ reference, isDark, onDone }: { reference: string; isDark: boolean; onDone: () => void }) {
+  return (
+    <div className="flex flex-col items-center py-8 text-center">
+      <motion.span
+        initial={{ scale: 0.6, rotate: -8 }}
+        animate={{ scale: 1, rotate: 0 }}
+        transition={{ type: "spring", stiffness: 260, damping: 16 }}
+        className="grid size-14 place-items-center rounded-full bg-[color:var(--wz-accent)] text-[color:var(--wz-accent-fg)]"
+      >
+        <PartyPopper size={24} />
+      </motion.span>
+      <h3 className="mt-4 text-lg font-bold tracking-tight">Request received!</h3>
+      <p className={cn("mt-1 max-w-sm text-sm", isDark ? "text-slate-400" : "text-slate-500")}>
+        Your reference is <span className="font-mono font-semibold text-[color:var(--wz-accent)]">{reference}</span>. A
+        human (not a bot) will confirm your scope and send an M-Pesa-ready invoice within 24 hours.
+      </p>
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+        <a
+          href={WHATSAPP_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
+        >
+          <MessageCircle size={15} /> Continue on WhatsApp
+        </a>
+        <button
+          onClick={() => {
+            onDone();
+            window.location.hash = "#/register";
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--wz-accent)] px-4 py-2 text-sm font-semibold text-[color:var(--wz-accent-fg)] shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
+        >
+          <TrustShield size={15} /> Create account to track it
+        </button>
+        <button
+          onClick={onDone}
+          className={cn(
+            "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+            isDark ? "text-slate-300 hover:bg-white/10" : "text-slate-600 hover:bg-slate-100"
+          )}
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SummaryRail({ isDark, totals, offerings, plans }: { isDark: boolean; totals: Totals; offerings: CatalogOffering[]; plans: CatalogPlan[] }) {
+  const s = useBuilder();
+  const pkg = buildPackage(s, offerings);
+  const domain = s.domainMode === "NEW" ? offerings.find((o) => o.code === s.domainCode) : null;
+  const hosting = s.hostingPlan ? plans.find((p) => p.name === s.hostingPlan && p.family === "HOSTING") : null;
+  const care = s.carePlan ? plans.find((p) => p.name === s.carePlan && p.family === "CARE") : null;
+  const addons = s.addonCodes.map((c) => offerings.find((o) => o.code === c)).filter(Boolean) as CatalogOffering[];
+
+  return (
+    <div className="flex h-full flex-col gap-4 p-5">
+      <p className={cn("text-[11px] font-semibold uppercase tracking-wider", isDark ? "text-slate-500" : "text-slate-400")}>
+        Your build so far
+      </p>
+      <div className="space-y-2.5 text-[13px]">
+        <RailItem
+          isDark={isDark}
+          label="Website"
+          value={
+            s.intent === "BUILD" ? "New build"
+              : s.intent === "EXISTING" ? "Existing site"
+                : s.intent === "ADDONS" ? "Add-ons only"
+                  : "Free consultation"
+          }
+          price={s.intent === "ADVICE" ? "Free" : undefined}
+        />
+        {pkg && <RailItem isDark={isDark} label="Package" value={pkg.name} price={priceLabel(pkg.priceKes, pkg.billingPeriod, { compact: true })} />}
+        {(s.intent === "BUILD" || s.intent === "EXISTING") && (
+          <>
+            <RailItem
+              isDark={isDark}
+              label="Domain"
+              value={s.domainMode === "NEW" ? (domain?.name ?? "Register new") : s.domainMode === "EXISTING" ? "Yours — free" : "—"}
+              price={s.domainMode === "NEW" && domain ? `${formatKes(domain.priceKes ?? 0)}/yr` : undefined}
+            />
+            <RailItem
+              isDark={isDark}
+              label="Hosting"
+              value={hosting?.name ?? "—"}
+              price={hosting ? (s.billing === "ANNUAL" ? `${formatKes(hosting.priceAnnualKes)}/yr` : `${formatKes(hosting.priceMonthlyKes)}/mo`) : undefined}
+            />
+            <RailItem
+              isDark={isDark}
+              label="Care"
+              value={care?.name.replace("Care ", "") ?? "—"}
+              price={care ? (s.billing === "ANNUAL" ? `${formatKes(care.priceAnnualKes)}/yr` : `${formatKes(care.priceMonthlyKes)}/mo`) : undefined}
+            />
+          </>
+        )}
+        {addons.map((a) => (
+          <RailItem key={a.code} isDark={isDark} label="Add-on" value={a.name} price={priceLabel(a.priceKes, a.billingPeriod, { compact: true })} />
+        ))}
+      </div>
+      <div className="mt-auto space-y-1.5 rounded-xl border border-[color:var(--wz-accent)]/25 bg-[color:var(--wz-accent)]/[0.05] p-3.5 text-[13px]">
+        <SummaryTotals totals={totals} />
+      </div>
+      <p className={cn("text-[10.5px] leading-relaxed", isDark ? "text-slate-500" : "text-slate-400")}>
+        {POLICIES.stack.title}: website · domain · hosting · care — {POLICIES.migration.short.toLowerCase()} when you move.
+      </p>
+    </div>
+  );
 }
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
